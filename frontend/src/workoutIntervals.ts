@@ -1,4 +1,5 @@
 import type { Lap, WorkoutStep } from './api'
+import { formatDuration } from './activityDetail'
 
 export type WorkoutSort = 'execution' | 'step' | 'duration' | 'distance' | 'pace'
 export type WorkoutDirection = 'asc' | 'desc'
@@ -198,10 +199,7 @@ export function workoutTooltipLabel(interval: WorkoutInterval): string {
 }
 
 export function formatWorkoutDuration(seconds: number | null): string {
-  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return '–'
-  const total = Math.round(seconds)
-  const minutes = Math.floor(total / 60)
-  return `${Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}` : minutes}:${String(total % 60).padStart(2, '0')}`
+  return formatDuration(seconds)
 }
 
 export function createWorkoutIntervals(steps: WorkoutStep[], laps: Lap[]) {

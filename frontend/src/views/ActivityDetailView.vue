@@ -7,29 +7,14 @@
       <header class="detail-heading">
         <h1>{{ detail.garminActivityMetrics.activityName ?? 'Lauf' }}</h1>
         <p class="activity-summary">{{ detail.activity.subSport ?? detail.activity.sport }} · {{ date(detail.activity.startTime) }}</p>
-        <p class="activity-summary"><strong>{{ distance(detail.activity.distanceMeters) }}</strong> · {{ duration(detail.activity.elapsedSeconds) }} · {{ paceForRun }}</p>
       </header>
       <dl class="metrics" aria-label="Laufkennzahlen">
-        <MetricCard v-if="detail.activity.elapsedSeconds !== null" label="Gesamtzeit / verstrichene Zeit" :value="duration(detail.activity.elapsedSeconds)" />
-        <MetricCard v-if="detail.activity.averageHeartRate !== null" label="Ø Herzfrequenz" :value="bpm(detail.activity.averageHeartRate)" />
-        <MetricCard v-if="detail.maximumHeartRate !== null" label="Max. Herzfrequenz" :value="bpm(detail.maximumHeartRate)" />
-        <MetricCard v-if="detail.activity.ascentMeters !== null" label="Höhenmeter bergauf" :value="meters(detail.activity.ascentMeters)" />
-        <MetricCard v-if="descent !== null" label="Höhenmeter bergab" :value="meters(descent)" />
-        <MetricCard v-if="detail.averageCadence !== null" label="Ø Kadenz" :value="displayCadence(detail.averageCadence)" />
-        <MetricCard v-if="detail.movingSeconds !== null" label="Bewegungszeit" :value="duration(detail.movingSeconds)" />
-        <MetricCard v-if="detail.calories !== null" label="Kalorien" :value="`${detail.calories} kcal`" />
-        <MetricCard v-if="recordValues.minimumAltitudeMeters !== null" label="Min. Höhe" :value="meters(recordValues.minimumAltitudeMeters)" />
-        <MetricCard v-if="recordValues.maximumAltitudeMeters !== null" label="Max. Höhe" :value="meters(recordValues.maximumAltitudeMeters)" />
-        <MetricCard v-if="recordValues.maximumCadenceStepsPerMinute !== null" label="Max. Kadenz" :value="`${recordValues.maximumCadenceStepsPerMinute} spm`" />
-        <MetricCard v-if="paceSpeed.averagePaceSecondsPerKm !== null" label="Ø Pace" :value="formatPace(paceSpeed.averagePaceSecondsPerKm)" />
-        <MetricCard v-if="paceSpeed.movingPaceSecondsPerKm !== null" label="Ø Pace in Bewegung" :value="formatPace(paceSpeed.movingPaceSecondsPerKm)" />
-        <MetricCard v-if="paceSpeed.bestPaceSecondsPerKm !== null" label="Beste Pace" :value="formatPace(paceSpeed.bestPaceSecondsPerKm)" />
-        <MetricCard v-if="paceSpeed.averageSpeedMetersPerSecond !== null" label="Ø Geschwindigkeit" :value="kmh(paceSpeed.averageSpeedMetersPerSecond)" />
-        <MetricCard v-if="paceSpeed.movingSpeedMetersPerSecond !== null" label="Ø Geschwindigkeit in Bewegung" :value="kmh(paceSpeed.movingSpeedMetersPerSecond)" />
-        <MetricCard v-if="paceSpeed.maximumSpeedMetersPerSecond !== null" label="Max. Geschwindigkeit" :value="kmh(paceSpeed.maximumSpeedMetersPerSecond)" />
+        <MetricCard label="Distanz" :value="distance(detail.activity.distanceMeters)" />
+        <MetricCard label="Gesamtzeit" :value="duration(detail.activity.elapsedSeconds)" />
+        <MetricCard label="Ø Pace" :value="paceForRun" />
+        <MetricCard label="Ø Herzfrequenz" :value="bpm(detail.activity.averageHeartRate)" />
+        <MetricCard label="Höhenanstieg" :value="meters(activityAscentMeters(detail))" />
       </dl>
-
-      <TrainingSummaryExport :detail="detail" />
 
       <section v-if="garminMetricsPresent" class="detail-panel" aria-labelledby="garmin-training-heading" data-testid="garmin-training-metrics">
         <h2 id="garmin-training-heading">Trainingsanalyse</h2>
@@ -48,11 +33,13 @@
 
       <section class="detail-panel" aria-labelledby="charts-heading">
         <h2 id="charts-heading">Trainingsverlauf</h2>
-        <ul v-if="workoutLegend.length || hasChartTargets" class="phase-legend" aria-label="Trainingsphasen">
+        <ul v-if="workoutLegend.length || hasChartTargets || hasChartReferences" class="phase-legend" aria-label="Trainingsphasen und Diagrammreferenzen">
           <li v-for="phase in workoutLegend" :key="phase.label">
             <span :style="{ backgroundColor: phase.color }" aria-hidden="true"></span>{{ phase.label }}
           </li>
           <li v-if="hasChartTargets" class="target-legend"><span aria-hidden="true"></span>Trainingsziel</li>
+          <li v-if="hasAverageReference" class="average-legend"><span aria-hidden="true"></span>Messwert · Durchschnittsreferenz</li>
+          <li v-if="hasBalanceReference" class="balance-legend"><span aria-hidden="true"></span>Bodenkontaktbalance · 50/50</li>
         </ul>
         <p v-if="!charts.pace.length">Für diesen Lauf sind keine Messpunkte vorhanden.</p>
         <div v-else class="charts">
@@ -134,6 +121,9 @@
           </table>
         </div>
       </section>
+
+      <ActivityStatistics :detail="detail" />
+      <TrainingSummaryExport :detail="detail" />
     </template>
   </section>
 </template>
@@ -148,8 +138,9 @@ import { LineChart } from 'echarts/charts'
 import { DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TitleComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { getActivity, type ActivityDetail } from '../api'
-import { activityPaceSpeed, chartSeries, descendedMeters, displayCadence, formatPace, lapPaceSecondsPerKm, lapRows, paceAxis, recordExtrema } from '../activityDetail'
+import { activityAscentMeters, activityPaceSpeed, chartSeries, displayCadence, formatDuration, formatPace, lapPaceSecondsPerKm, lapRows, paceAxis, recordStatistics } from '../activityDetail'
 import { createWorkoutIntervals, formatWorkoutDuration, formatWorkoutTarget, normalizeWorkoutTarget, sortWorkoutIntervals, workoutLegend as getWorkoutLegend, workoutPhaseAreas, workoutTargetMarks, workoutTooltipLabel, workoutZoomExtent, type WorkoutDirection, type WorkoutMetric, type WorkoutSort } from '../workoutIntervals'
+import ActivityStatistics from '../components/ActivityStatistics.vue'
 import MetricCard from '../components/MetricCard.vue'
 import TrainingSummaryExport from '../components/TrainingSummaryExport.vue'
 
@@ -213,16 +204,41 @@ const intervalAt = (x: number) => [...intervalRows.value].reverse().find((interv
   return start !== null && end !== null && x >= start && x <= end
 })
 const paceSpeed = computed(() => detail.value ? activityPaceSpeed(detail.value) : { averageSpeedMetersPerSecond: null, movingSpeedMetersPerSecond: null, maximumSpeedMetersPerSecond: null, averagePaceSecondsPerKm: null, movingPaceSecondsPerKm: null, bestPaceSecondsPerKm: null })
-const recordValues = computed(() => recordExtrema(detail.value?.records ?? []))
 const paceForRun = computed(() => {
   return formatPace(paceSpeed.value.averagePaceSecondsPerKm)
 })
-const descent = computed(() => {
-  if (detail.value?.laps.length && detail.value.laps.every((lap) => lap.descentMeters !== null)) return detail.value.laps.reduce((sum, lap) => sum + lap.descentMeters!, 0)
-  return descendedMeters(detail.value?.records ?? [])
-})
 const garminMetricsPresent = computed(() => Object.values(detail.value?.garminTrainingMetrics ?? {}).some((value) => value !== null))
 const hasValues = (series: [number, number | null][]) => series.some(([, value]) => value !== null)
+const chartReferences = computed(() => {
+  const current = detail.value
+  const empty = { pace: [], heartRate: [], cadence: [], stepLength: [], verticalOscillation: [], verticalRatio: [], groundContactTime: [], groundContactBalance: [], temperature: [] }
+  if (!current) return empty
+  const dynamics = recordStatistics(current.records)
+  const averageLine = (value: number | null) =>
+    value !== null && Number.isFinite(value) ? [{ name: 'Durchschnitt', value }] : []
+  const balanceAverage = averageLine(dynamics.averageGroundContactBalancePercent)
+  const balance = hasValues(charts.value.groundContactBalance)
+    ? balanceAverage[0]?.value === 50
+      ? [{ name: 'Durchschnitt · 50/50', value: 50 }]
+      : [...balanceAverage, { name: '50/50', value: 50 }]
+    : []
+  return {
+    pace: hasValues(charts.value.pace) ? averageLine(paceSpeed.value.averagePaceSecondsPerKm) : [],
+    heartRate: hasValues(charts.value.heartRate) ? averageLine(current.activity.averageHeartRate) : [],
+    cadence: hasValues(charts.value.cadence) && current.averageCadence !== null && Number.isFinite(current.averageCadence)
+      ? averageLine(current.averageCadence * 2) : [],
+    stepLength: hasValues(charts.value.stepLength) ? averageLine(dynamics.averageStepLengthMeters) : [],
+    verticalOscillation: hasValues(charts.value.verticalOscillation) ? averageLine(dynamics.averageVerticalOscillationCentimeters) : [],
+    verticalRatio: hasValues(charts.value.verticalRatio) ? averageLine(dynamics.averageVerticalRatioPercent) : [],
+    groundContactTime: hasValues(charts.value.groundContactTime) ? averageLine(dynamics.averageGroundContactTimeMilliseconds) : [],
+    groundContactBalance: balance,
+    temperature: hasValues(charts.value.temperature) ? averageLine(dynamics.averageTemperatureCelsius) : [],
+  }
+})
+const hasChartReferences = computed(() => Object.values(chartReferences.value).some((references) => references.length > 0))
+const hasAverageReference = computed(() => Object.values(chartReferences.value).some((references) =>
+  references.some(({ name }) => name.includes('Durchschnitt'))))
+const hasBalanceReference = computed(() => chartReferences.value.groundContactBalance.some(({ name }) => name.includes('50/50')))
 
 function selectInterval(id: string, scrollIntoView = false) {
   const interval = intervalRows.value.find(({ id: intervalId }) => intervalId === id)
@@ -284,20 +300,12 @@ function updateChartHighlights() {
 }
 
 const distance = (meters: number | null) => meters === null ? '–' : `${(meters / 1000).toFixed(2)} km`
-const duration = (seconds: number | null) => {
-  if (seconds === null) return '–'
-  const minutes = Math.round(seconds / 60)
-  return `${Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)} h ` : ''}${String(minutes % 60).padStart(2, '0')} min`
-}
+const duration = formatDuration
 const meters = (value: number | null) => value === null ? '–' : `${Math.round(value)} m`
-const kmh = (value: number) => `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value * 3.6)} km/h`
 const bpm = (value: number | null) => value === null ? '–' : `${value} bpm`
 const garminValue = (value: number) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value)
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(value))
-const elapsedClock = (seconds: number) => {
-  const total = Math.max(0, Math.floor(seconds))
-  return `${String(Math.floor(total / 3600)).padStart(2, '0')}:${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
-}
+const elapsedClock = (seconds: number) => formatDuration(Math.max(0, seconds))
 
 async function loadActivity(id: string) {
   const currentRequest = ++requestId
@@ -320,16 +328,16 @@ async function loadActivity(id: string) {
       L.marker(routePointsForMap.value.at(-1)!).addTo(map).bindTooltip('Ziel')
     }
     if (charts.value.pace.length) {
-      if (hasValues(charts.value.pace) && paceElement.value) chartInstances.push(makeChart(paceElement.value, 'Pace', charts.value.pace, 'min/km', 'pace', true))
-      if (hasValues(charts.value.heartRate) && heartElement.value) chartInstances.push(makeChart(heartElement.value, 'Herzfrequenz', charts.value.heartRate, 'bpm', 'heartRate'))
+      if (hasValues(charts.value.pace) && paceElement.value) chartInstances.push(makeChart(paceElement.value, 'Pace', charts.value.pace, 'min/km', 'pace', true, chartReferences.value.pace))
+      if (hasValues(charts.value.heartRate) && heartElement.value) chartInstances.push(makeChart(heartElement.value, 'Herzfrequenz', charts.value.heartRate, 'bpm', 'heartRate', false, chartReferences.value.heartRate))
       if (hasValues(charts.value.elevation) && elevationElement.value) chartInstances.push(makeChart(elevationElement.value, 'Höhenprofil', charts.value.elevation, 'm'))
-      if (hasValues(charts.value.cadence) && cadenceElement.value) chartInstances.push(makeChart(cadenceElement.value, 'Kadenz', charts.value.cadence.map(([x, value]) => [x, value === null ? null : value * 2]), 'steps/min', 'cadence'))
-      if (hasValues(charts.value.stepLength) && stepLengthElement.value) chartInstances.push(makeChart(stepLengthElement.value, 'Schrittlänge', charts.value.stepLength, 'm'))
-      if (hasValues(charts.value.verticalOscillation) && verticalOscillationElement.value) chartInstances.push(makeChart(verticalOscillationElement.value, 'Vertikale Bewegung', charts.value.verticalOscillation, 'cm'))
-      if (hasValues(charts.value.verticalRatio) && verticalRatioElement.value) chartInstances.push(makeChart(verticalRatioElement.value, 'Vertikales Verhältnis', charts.value.verticalRatio, '%'))
-      if (hasValues(charts.value.groundContactTime) && groundContactTimeElement.value) chartInstances.push(makeChart(groundContactTimeElement.value, 'Bodenkontaktzeit', charts.value.groundContactTime, 'ms'))
-      if (hasValues(charts.value.groundContactBalance) && groundContactBalanceElement.value) chartInstances.push(makeChart(groundContactBalanceElement.value, 'Bodenkontaktbalance', charts.value.groundContactBalance, '%'))
-      if (hasValues(charts.value.temperature) && temperatureElement.value) chartInstances.push(makeChart(temperatureElement.value, 'Temperatur', charts.value.temperature, '°C'))
+      if (hasValues(charts.value.cadence) && cadenceElement.value) chartInstances.push(makeChart(cadenceElement.value, 'Kadenz', charts.value.cadence.map(([x, value]) => [x, value === null ? null : value * 2]), 'steps/min', 'cadence', false, chartReferences.value.cadence))
+      if (hasValues(charts.value.stepLength) && stepLengthElement.value) chartInstances.push(makeChart(stepLengthElement.value, 'Schrittlänge', charts.value.stepLength, 'm', null, false, chartReferences.value.stepLength))
+      if (hasValues(charts.value.verticalOscillation) && verticalOscillationElement.value) chartInstances.push(makeChart(verticalOscillationElement.value, 'Vertikale Bewegung', charts.value.verticalOscillation, 'cm', null, false, chartReferences.value.verticalOscillation))
+      if (hasValues(charts.value.verticalRatio) && verticalRatioElement.value) chartInstances.push(makeChart(verticalRatioElement.value, 'Vertikales Verhältnis', charts.value.verticalRatio, '%', null, false, chartReferences.value.verticalRatio))
+      if (hasValues(charts.value.groundContactTime) && groundContactTimeElement.value) chartInstances.push(makeChart(groundContactTimeElement.value, 'Bodenkontaktzeit', charts.value.groundContactTime, 'ms', null, false, chartReferences.value.groundContactTime))
+      if (hasValues(charts.value.groundContactBalance) && groundContactBalanceElement.value) chartInstances.push(makeChart(groundContactBalanceElement.value, 'Bodenkontaktbalance', charts.value.groundContactBalance, '%', null, false, chartReferences.value.groundContactBalance))
+      if (hasValues(charts.value.temperature) && temperatureElement.value) chartInstances.push(makeChart(temperatureElement.value, 'Temperatur', charts.value.temperature, '°C', null, false, chartReferences.value.temperature))
       if (hasValues(charts.value.power) && powerElement.value) chartInstances.push(makeChart(powerElement.value, 'Laufleistung', charts.value.power, 'W', 'power'))
       if (chartInstances.length > 1) connect(chartInstances)
       chartResizeObserver = new ResizeObserver((entries) => {
@@ -353,6 +361,7 @@ function makeChart(
   unit: string,
   metric: WorkoutMetric | null = null,
   inverse = false,
+  references: Array<{ name: string; value: number }> = [],
 ) {
   const chart = init(element)
   chartMetrics.set(chart, metric)
@@ -374,7 +383,11 @@ function makeChart(
           targetLabel = targetLabel.slice(targetLabel.indexOf(': ') + 2)
         }
         const actual = y === null ? '–' : unit === 'min/km' ? formatPace(y) : `${y} ${unit}`
-        return `${charts.value.coordinate === 'distance' ? `${(x / 1000).toFixed(2)} km` : elapsedClock(x)}${phase ? `<br>${phase}` : ''}<br>Ist: ${actual}${target && metric !== null && target.metric === metric ? `<br>Ziel: ${targetLabel}` : ''}`
+        const referenceText = references.map(({ name: label, value }) => {
+          const formatted = unit === 'min/km' ? formatPace(value) : `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value)} ${unit}`
+          return `<br>Referenz: ${label.includes('Durchschnitt') ? `Ø ${name}: ${formatted}${label.includes('50/50') ? ' · 50/50' : ''}` : `${label}: ${formatted}`}`
+        }).join('')
+        return `${charts.value.coordinate === 'distance' ? `${(x / 1000).toFixed(2)} km` : elapsedClock(x)}${phase ? `<br>${phase}` : ''}<br>Ist: ${actual} (${name})${target && metric !== null && target.metric === metric ? `<br>Ziel: ${targetLabel}` : ''}${referenceText}`
        } },
      xAxis: { type: 'value', name: charts.value.axisName, axisLabel: { formatter: (value: number) => charts.value.coordinate === 'distance' ? (value / 1000).toFixed(1) : elapsedClock(value) } },
      yAxis: { type: 'value', name: unit, inverse, scale: true, axisLabel: { formatter: (value: number) => unit === 'min/km' ? paceAxis(value) : value } },
@@ -385,7 +398,15 @@ function makeChart(
         markLine: {
           silent: true, symbol: 'none',
           lineStyle: { color: '#6B7280', type: 'dashed', width: 1 },
-          data: targetMarkLines(metric),
+         data: [
+           ...references.map(({ name, value }) => ({
+             name,
+             yAxis: value,
+             label: { formatter: name },
+             lineStyle: { color: name.includes('50/50') ? '#6B7280' : '#2563eb', type: name.includes('50/50') ? 'dotted' : 'dashed' },
+           })),
+           ...targetMarkLines(metric),
+         ],
         },
       }],
    })
@@ -431,6 +452,8 @@ onUnmounted(() => { requestId++; disposeVisuals() })
 .phase-legend li { display: inline-flex; align-items: center; gap: .4rem; color: var(--color-muted); font-size: .875rem; }
 .phase-legend span { width: .9rem; height: .9rem; border: 1px solid var(--color-border); border-radius: 2px; }
 .phase-legend .target-legend span { background: rgba(107, 114, 128, .1); border: 1px dashed #6b7280; }
+.phase-legend .average-legend span { height: 0; border: 0; border-top: 2px dashed #2563eb; }
+.phase-legend .balance-legend span { height: 0; border: 0; border-top: 2px dotted #6b7280; }
 .chart { width: 100%; min-width: 0; height: 17rem; }
 .sort-controls { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
 .sort-controls label { display: grid; gap: .25rem; color: var(--color-muted); font-size: .875rem; }

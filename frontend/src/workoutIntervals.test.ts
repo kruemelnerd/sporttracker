@@ -46,6 +46,12 @@ const lap = (lapNumber: number, workoutStepIndex: number | null, values: Partial
 })
 
 describe('workout interval presentation', () => {
+  it('formats workout interval durations in padded hh:mm:ss', () => {
+    expect(formatWorkoutDuration(90)).toBe('00:01:30')
+    expect(formatWorkoutDuration(3665)).toBe('01:01:05')
+    expect(formatWorkoutDuration(null)).toBe('–')
+  })
+
   it('maps FIT intensity labels, prefers the FIT name and uses step number only as last fallback', () => {
     const labels = ['active', 'rest', 'warmup', 'cooldown', 'recovery', 'interval', 'other']
       .map((intensity, stepIndex) => workoutPhaseName(step(stepIndex, { intensity })))
@@ -200,10 +206,10 @@ describe('workout interval presentation', () => {
   it('formats FIT time and distance duration instructions', () => {
     expect(formatWorkoutTarget(step(0, {
       durationType: 'time', plannedDurationSeconds: 3665,
-    }))).toBe('Dauer: 1:01:05')
+    }))).toBe('Dauer: 01:01:05')
     expect(formatWorkoutTarget(step(1, {
       durationType: 'time', plannedDurationSeconds: 90,
-    }))).toBe('Dauer: 1:30')
+    }))).toBe('Dauer: 00:01:30')
     expect(formatWorkoutTarget(step(2, {
       durationType: 'distance', plannedDistanceMeters: 400,
     }))).toBe('Distanz: 400 m')
@@ -217,7 +223,7 @@ describe('workout interval presentation', () => {
       targetLow: 3,
       targetHigh: 3.2,
       targetUnit: 'm/s',
-    }))).toBe('Pace: 5:13–5:33 min/km · Dauer: 1:30')
+    }))).toBe('Pace: 5:13–5:33 min/km · Dauer: 00:01:30')
   })
 
   it('keeps each resolved target mark inside its own interval on time and distance axes', () => {
@@ -290,8 +296,8 @@ describe('workout interval presentation', () => {
   })
 
   it('formats executed interval duration with seconds rather than rounded minutes', () => {
-    expect(formatWorkoutDuration(290)).toBe('4:50')
-    expect(formatWorkoutDuration(3665)).toBe('1:01:05')
+    expect(formatWorkoutDuration(290)).toBe('00:04:50')
+    expect(formatWorkoutDuration(3665)).toBe('01:01:05')
     expect(formatWorkoutDuration(null)).toBe('–')
   })
 
