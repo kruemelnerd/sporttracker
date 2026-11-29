@@ -5,7 +5,7 @@ const activity = {
   id: 31,
   sport: 'running',
   subSport: 'trail_run',
-  startTime: '2026-10-12T10:00:00Z',
+  startTime: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
   elapsedSeconds: 1800,
   distanceMeters: 5000,
   averageHeartRate: 145,
@@ -77,6 +77,7 @@ test('all M5 views fit target widths and capture visual checkpoints', async ({ p
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Letzte sechs Wochen' })).toBeVisible()
     await expect(page.getByTestId('total-distance')).toBeVisible()
+    await expect(page.getByTestId('total-distance')).toHaveText('5.00 km')
     await noPageOverflow(page, width)
     if (width === 375 || width === 1440) {
       await page.screenshot({ path: `/tmp/opencode/sporttracker-m5/dashboard-${width}.png`, fullPage: true })
