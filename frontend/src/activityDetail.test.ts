@@ -222,6 +222,8 @@ describe('activity detail formatting and chart preparation', () => {
     ]
     expect(lapRows([{ lapNumber: 1, distanceMeters: 2000, durationSeconds: 600, averageSpeedMetersPerSecond: 3.33, averageHeartRate: null, averageCadence: null, ascentMeters: null, descentMeters: null }], records)[0].source).toBe('recorded')
     expect(lapRows([], records).map((row) => row.distanceMeters)).toEqual([1000, 1000])
+    expect(lapRows([], records).map(({ startElapsedSeconds, endElapsedSeconds }) => [startElapsedSeconds, endElapsedSeconds]))
+      .toEqual([[0, 300], [300, 600]])
     expect(lapRows([], [{ ...records[0], distanceMeters: null }, records[1]])).toEqual([])
   })
 

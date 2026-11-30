@@ -1,13 +1,25 @@
 <template>
-  <section class="detail">
+  <section ref="detailElement" class="detail">
     <RouterLink class="back-link" to="/">← Zurück zum Dashboard</RouterLink>
     <p v-if="loading" role="status">Laufdetails werden geladen …</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-if="detail && !loading && !error">
       <header class="detail-heading">
-        <h1>{{ detail.garminActivityMetrics.activityName ?? 'Lauf' }}</h1>
-        <p class="activity-summary">{{ detail.activity.subSport ?? detail.activity.sport }} · {{ date(detail.activity.startTime) }}</p>
+        <div>
+          <h1>{{ detail.garminActivityMetrics.activityName ?? 'Lauf' }}</h1>
+          <p class="activity-summary">{{ detail.activity.subSport ?? detail.activity.sport }} · {{ date(detail.activity.startTime) }}</p>
+        </div>
+        <details ref="exportMenu" class="visual-download">
+          <summary>Herunterladen</summary>
+          <div class="download-options">
+            <button type="button" data-format="pdf" :disabled="exporting" @click="downloadActivity('pdf')">Als PDF herunterladen</button>
+            <button type="button" data-format="png" :disabled="exporting" @click="downloadActivity('png')">Als PNG herunterladen</button>
+            <small>Mehrere PNG-Seiten werden als ZIP heruntergeladen.</small>
+          </div>
+        </details>
       </header>
+      <p v-if="exporting" role="status">Export wird erstellt …</p>
+      <p v-if="exportError" role="alert">{{ exportError }}</p>
       <dl class="metrics" aria-label="Laufkennzahlen">
         <MetricCard label="Distanz" :value="distance(detail.activity.distanceMeters)" />
         <MetricCard label="Gesamtzeit" :value="duration(detail.activity.elapsedSeconds)" />
@@ -143,6 +155,7 @@ import { createWorkoutIntervals, formatWorkoutDuration, formatWorkoutTarget, nor
 import ActivityStatistics from '../components/ActivityStatistics.vue'
 import MetricCard from '../components/MetricCard.vue'
 import TrainingSummaryExport from '../components/TrainingSummaryExport.vue'
+import type { VisualExportFormat } from '../visualExport'
 
 echartsUse([LineChart, DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TitleComponent, TooltipComponent, CanvasRenderer])
 
@@ -150,6 +163,10 @@ const currentRoute = useRoute()
 const detail = ref<ActivityDetail | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
+const detailElement = ref<HTMLElement | null>(null)
+const exportMenu = ref<HTMLDetailsElement | null>(null)
+const exporting = ref(false)
+const exportError = ref('')
 const mapElement = ref<HTMLElement | null>(null)
 const paceElement = ref<HTMLElement | null>(null)
 const heartElement = ref<HTMLElement | null>(null)
@@ -168,6 +185,7 @@ const selectedIntervalId = ref<string | null>(null)
 let map: ReturnType<typeof L.map> | null = null
 let chartInstances: ECharts[] = []
 const chartMetrics = new WeakMap<ECharts, WorkoutMetric | null>()
+const exportCharts = new WeakMap<ECharts, (element: HTMLElement) => ECharts>()
 let chartResizeObserver: ResizeObserver | null = null
 let requestId = 0
 
@@ -263,7 +281,7 @@ function resetWorkoutSelection() {
   updateChartHighlights()
 }
 
-function targetMarkAreas(metric: WorkoutMetric | null) {
+function targetMarkAreas(metric: WorkoutMetric | null, includeSelection = true) {
   const areas: Array<unknown> = intervalAreas.value.map(({ start, end, color }) =>
     [{ xAxis: start, itemStyle: { color } }, { xAxis: end }])
   if (metric) workoutTargetMarks(intervalRows.value, chartAxis.value, metric)
@@ -272,7 +290,7 @@ function targetMarkAreas(metric: WorkoutMetric | null) {
       { xAxis: start, yAxis: low, itemStyle: { color: 'rgba(107, 114, 128, 0.10)' } },
       { xAxis: end, yAxis: high },
     ]))
-  const selected = selectedInterval.value
+  const selected = includeSelection ? selectedInterval.value : null
   if (selected) {
     const start = chartAxis.value === 'distance' ? selected.startDistanceMeters : selected.startElapsedSeconds
     const end = chartAxis.value === 'distance' ? selected.endDistanceMeters : selected.endElapsedSeconds
@@ -307,12 +325,39 @@ const garminValue = (value: number) => new Intl.NumberFormat('de-DE', { maximumF
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(value))
 const elapsedClock = (seconds: number) => formatDuration(Math.max(0, seconds))
 
+async function downloadActivity(format: VisualExportFormat) {
+  if (exporting.value || !detailElement.value || !detail.value) return
+  const currentRequest = requestId
+  exporting.value = true
+  exportError.value = ''
+  try {
+    const { downloadVisualExport } = await import('../visualExport')
+    if (currentRequest !== requestId || !detailElement.value) return
+    await downloadVisualExport(
+      format, detailElement.value, chartInstances.map((chart) => exportCharts.get(chart)!),
+      { steps: detail.value.workoutSteps ?? [], intervals: sortedIntervalRows.value, laps: laps.value },
+      () => currentRequest === requestId,
+    )
+    if (currentRequest === requestId && exportMenu.value) {
+      exportMenu.value.open = false
+      exportMenu.value.querySelector('summary')?.focus()
+    }
+  } catch {
+    if (currentRequest === requestId) {
+      exportError.value = 'Der Export konnte nicht erstellt werden. Bitte versuche es erneut.'
+    }
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function loadActivity(id: string) {
   const currentRequest = ++requestId
   disposeVisuals()
   selectedIntervalId.value = null
   loading.value = true
   error.value = null
+  exportError.value = ''
   try {
     const activity = await getActivity(id)
     if (currentRequest !== requestId) return
@@ -362,54 +407,89 @@ function makeChart(
   metric: WorkoutMetric | null = null,
   inverse = false,
   references: Array<{ name: string; value: number }> = [],
+  forExport = false,
 ) {
-  const chart = init(element)
-  chartMetrics.set(chart, metric)
-  chart.setOption({
-    animation: false,
-    title: { text: name, left: 12, top: 8, textStyle: { fontSize: 15 } },
-    grid: { left: 58, right: 20, top: 42, bottom: 32 },
-      tooltip: { trigger: 'axis', axisPointer: { type: 'cross' }, formatter: (items: Array<{ data: [number, number | null] }>) => {
-        const [x, y] = items[0].data
-        const interval = intervalAt(x)
-        const phase = interval ? workoutTooltipLabel(interval) : null
-        const target = interval ? normalizeWorkoutTarget(interval.target) : null
-        let targetLabel = target?.label ?? null
-        if (target?.metric === 'pace' && target.low !== null && target.high !== null) {
-          const low = formatPace(target.low).replace(' min/km', '')
-          const high = formatPace(target.high).replace(' min/km', '')
-          targetLabel = low === high ? `${low} min/km` : `${low}–${high} min/km`
-        } else if (targetLabel?.includes(': ')) {
-          targetLabel = targetLabel.slice(targetLabel.indexOf(': ') + 2)
-        }
-        const actual = y === null ? '–' : unit === 'min/km' ? formatPace(y) : `${y} ${unit}`
-        const referenceText = references.map(({ name: label, value }) => {
-          const formatted = unit === 'min/km' ? formatPace(value) : `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value)} ${unit}`
-          return `<br>Referenz: ${label.includes('Durchschnitt') ? `Ø ${name}: ${formatted}${label.includes('50/50') ? ' · 50/50' : ''}` : `${label}: ${formatted}`}`
-        }).join('')
-        return `${charts.value.coordinate === 'distance' ? `${(x / 1000).toFixed(2)} km` : elapsedClock(x)}${phase ? `<br>${phase}` : ''}<br>Ist: ${actual} (${name})${target && metric !== null && target.metric === metric ? `<br>Ziel: ${targetLabel}` : ''}${referenceText}`
-       } },
-     xAxis: { type: 'value', name: charts.value.axisName, axisLabel: { formatter: (value: number) => charts.value.coordinate === 'distance' ? (value / 1000).toFixed(1) : elapsedClock(value) } },
-     yAxis: { type: 'value', name: unit, inverse, scale: true, axisLabel: { formatter: (value: number) => unit === 'min/km' ? paceAxis(value) : value } },
-     dataZoom: [{ type: 'inside', xAxisIndex: 0 }, { type: 'slider', xAxisIndex: 0, height: 16, bottom: 4 }],
+  const chart = forExport ? init(element, undefined, { devicePixelRatio: 2.5 }) : init(element)
+  const coordinate = charts.value.coordinate
+  const targetValues = forExport && metric
+    ? workoutTargetMarks(intervalRows.value, chartAxis.value, metric).flatMap(({ low, high }) => [low, high])
+    : []
+  const minimumTarget = targetValues.reduce((min, value) => Math.min(min, value), Infinity)
+  const maximumTarget = targetValues.reduce((max, value) => Math.max(max, value), -Infinity)
+  try {
+    chart.setOption({
+      animation: false,
+      title: { text: name, left: 12, top: 8, textStyle: { fontSize: 15 } },
+      grid: forExport ? { left: 72, right: 145, top: 48, bottom: 52 } : { left: 58, right: 20, top: 42, bottom: 32 },
+      tooltip: forExport ? undefined : {
+        trigger: 'axis', axisPointer: { type: 'cross' },
+        formatter: (items: Array<{ data: [number, number | null] }>) => {
+          const [x, y] = items[0].data
+          const interval = intervalAt(x)
+          const phase = interval ? workoutTooltipLabel(interval) : null
+          const target = interval ? normalizeWorkoutTarget(interval.target) : null
+          let targetLabel = target?.label ?? null
+          if (target?.metric === 'pace' && target.low !== null && target.high !== null) {
+            const low = formatPace(target.low).replace(' min/km', '')
+            const high = formatPace(target.high).replace(' min/km', '')
+            targetLabel = low === high ? `${low} min/km` : `${low}–${high} min/km`
+          } else if (targetLabel?.includes(': ')) {
+            targetLabel = targetLabel.slice(targetLabel.indexOf(': ') + 2)
+          }
+          const actual = y === null ? '–' : unit === 'min/km' ? formatPace(y) : `${y} ${unit}`
+          const referenceText = references.map(({ name: label, value }) => {
+            const formatted = unit === 'min/km' ? formatPace(value) : `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value)} ${unit}`
+            return `<br>Referenz: ${label.includes('Durchschnitt') ? `Ø ${name}: ${formatted}${label.includes('50/50') ? ' · 50/50' : ''}` : `${label}: ${formatted}`}`
+          }).join('')
+          const position = coordinate === 'distance' ? `${(x / 1000).toFixed(2)} km` : elapsedClock(x)
+          const phaseText = phase ? `<br>${escapeTooltipText(phase)}` : ''
+          const targetText = target && target.metric === metric && targetLabel ? `<br>Ziel: ${escapeTooltipText(targetLabel)}` : ''
+          return `${position}${phaseText}<br>Ist: ${actual} (${name})${targetText}${referenceText}`
+        },
+      },
+      xAxis: {
+        type: 'value', name: charts.value.axisName,
+        ...(forExport ? { nameLocation: 'middle', nameGap: 31 } : {}),
+        axisLabel: { formatter: (value: number) => coordinate === 'distance' ? (value / 1000).toFixed(1) : elapsedClock(value) },
+      },
+      yAxis: {
+        type: 'value', name: unit, inverse, scale: true,
+        ...(forExport ? { nameLocation: 'middle', nameGap: 52 } : {}),
+        axisLabel: { formatter: (value: number) => unit === 'min/km'
+          ? (forExport ? paceAxis(value).replace(' min/km', '') : paceAxis(value)) : value },
+        ...(targetValues.length ? {
+          min: ({ min, max }: { min: number; max: number }) =>
+            Math.min(min, minimumTarget) - Math.max(1, (Math.max(max, maximumTarget) - Math.min(min, minimumTarget)) * .05),
+          max: ({ min, max }: { min: number; max: number }) =>
+            Math.max(max, maximumTarget) + Math.max(1, (Math.max(max, maximumTarget) - Math.min(min, minimumTarget)) * .05),
+        } : {}),
+      },
+      dataZoom: forExport ? [] : [{ type: 'inside', xAxisIndex: 0 }, { type: 'slider', xAxisIndex: 0, height: 16, bottom: 4 }],
       series: [{
         type: 'line', name, data, sampling: 'lttb', showSymbol: false, connectNulls: false, smooth: false, lineStyle: { width: 2 },
-        markArea: { silent: true, itemStyle: { opacity: 1 }, data: targetMarkAreas(metric) },
+        markArea: { silent: true, itemStyle: { opacity: 1 }, data: targetMarkAreas(metric, !forExport) },
         markLine: {
           silent: true, symbol: 'none',
           lineStyle: { color: '#6B7280', type: 'dashed', width: 1 },
-         data: [
-           ...references.map(({ name, value }) => ({
-             name,
-             yAxis: value,
-             label: { formatter: name },
-             lineStyle: { color: name.includes('50/50') ? '#6B7280' : '#2563eb', type: name.includes('50/50') ? 'dotted' : 'dashed' },
-           })),
-           ...targetMarkLines(metric),
-         ],
+          data: [
+            ...references.map(({ name, value }) => ({
+              name,
+              yAxis: value,
+              label: { formatter: name },
+              lineStyle: { color: name.includes('50/50') ? '#6B7280' : '#2563eb', type: name.includes('50/50') ? 'dotted' : 'dashed' },
+            })),
+            ...targetMarkLines(metric),
+          ],
         },
       }],
-   })
+    })
+  } catch (error) {
+    chart.dispose()
+    throw error
+  }
+  if (forExport) return chart
+  chartMetrics.set(chart, metric)
+  exportCharts.set(chart, (element) => makeChart(element, name, data, unit, metric, inverse, references, true))
   chart.getZr().on('click', (event) => {
     if (!chart.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
     const [x] = chart.convertFromPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY]) as number[]
@@ -419,6 +499,10 @@ function makeChart(
     }
   })
   return chart
+}
+
+function escapeTooltipText(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
 function disposeVisuals() {
@@ -440,7 +524,14 @@ onUnmounted(() => { requestId++; disposeVisuals() })
 <style scoped>
 .detail { display: grid; gap: 1.5rem; min-width: 0; }
 .back-link { min-height: 44px; display: inline-flex; align-items: center; width: fit-content; }
+.detail-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .75rem; }
 .detail-heading h1 { margin: 0; color: var(--color-ink); font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; }
+.visual-download { display: grid; justify-items: end; }
+.visual-download summary, .download-options button { box-sizing: border-box; min-height: 44px; padding: .625rem .75rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font: inherit; cursor: pointer; }
+.visual-download summary { width: fit-content; margin-inline-start: auto; }
+.download-options { display: grid; gap: .4rem; width: min(15rem, calc(100vw - 3rem)); margin-top: .4rem; padding: .5rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+.download-options button:disabled { cursor: wait; }
+@media (max-width: 480px) { .visual-download summary { margin-inline-start: 0; } }
 .activity-summary { margin: .5rem 0 0; color: var(--color-muted); }
 .activity-summary strong { color: var(--color-ink); font-size: 1.125rem; }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; margin: 0; }

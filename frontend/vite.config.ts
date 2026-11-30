@@ -6,6 +6,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [vue()],
+    optimizeDeps: {
+      // Avoid a development-server reload when the first export loads these on demand.
+      include: ['html-to-image', 'jspdf', 'fflate'],
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

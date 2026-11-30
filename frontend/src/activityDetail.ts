@@ -232,7 +232,7 @@ export function lapRows(laps: Lap[], records: ActivityRecord[]): LapRow[] {
   while (boundary <= end) {
     const time = interpolate(boundary)
     const distance = boundary - previousDistance
-    rows.push({ lapNumber: rows.length + 1, distanceMeters: distance, durationSeconds: time - previousTime, averageSpeedMetersPerSecond: time > previousTime ? distance / (time - previousTime) : null, averageHeartRate: null, averageCadence: null, ascentMeters: null, descentMeters: null, source: 'derived' })
+    rows.push({ lapNumber: rows.length + 1, distanceMeters: distance, durationSeconds: time - previousTime, averageSpeedMetersPerSecond: time > previousTime ? distance / (time - previousTime) : null, averageHeartRate: null, averageCadence: null, ascentMeters: null, descentMeters: null, startElapsedSeconds: previousTime, endElapsedSeconds: time, source: 'derived' })
     previousDistance = boundary
     previousTime = time
     boundary += 1000
@@ -240,7 +240,7 @@ export function lapRows(laps: Lap[], records: ActivityRecord[]): LapRow[] {
   if (end > previousDistance && ordered.at(-1)!.elapsedSeconds! > previousTime) {
     const distance = end - previousDistance
     const duration = ordered.at(-1)!.elapsedSeconds! - previousTime
-    rows.push({ lapNumber: rows.length + 1, distanceMeters: distance, durationSeconds: duration, averageSpeedMetersPerSecond: distance / duration, averageHeartRate: null, averageCadence: null, ascentMeters: null, descentMeters: null, source: 'derived' })
+    rows.push({ lapNumber: rows.length + 1, distanceMeters: distance, durationSeconds: duration, averageSpeedMetersPerSecond: distance / duration, averageHeartRate: null, averageCadence: null, ascentMeters: null, descentMeters: null, startElapsedSeconds: previousTime, endElapsedSeconds: ordered.at(-1)!.elapsedSeconds!, source: 'derived' })
   }
   return rows
 }
