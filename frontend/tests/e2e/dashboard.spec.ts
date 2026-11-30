@@ -88,7 +88,7 @@ test('clicking a run from the dashboard navigates to its activity route', async 
   await page.getByTestId('activity-17').click()
 
   await expect(page).toHaveURL(/\/activities\/17$/)
-  await expect(page.locator('.detail > header')).toContainText('6:00 min/km')
+  await expect(page.locator('dl[aria-label="Laufkennzahlen"]')).toContainText('6:00 min/km')
   await expect(page.getByText('Für diesen Lauf sind keine GPS-Trackpunkte vorhanden.')).toBeVisible()
   await expect(page.getByTestId('pace-chart')).toBeVisible()
   await expect(page.getByTestId('heart-rate-chart')).toBeVisible()
@@ -117,7 +117,7 @@ test('direct activity URL loads detail with GPS map and recorded laps', async ({
   await page.route('https://tile.openstreetmap.org/**', (route) => route.abort())
   await page.route('**/api/activities/18', (route) => route.fulfill({ json: detail(18, true) }))
   await page.goto('/activities/18')
-  await expect(page.locator('.detail > header')).toContainText('5.00 km')
+  await expect(page.locator('dl[aria-label="Laufkennzahlen"]')).toContainText('5.00 km')
   await expect(page.getByTestId('heart-rate-chart')).toBeVisible()
   await expect(page.getByRole('table')).toContainText('5.00 km')
   await expect(page.getByRole('cell', { name: '6:00 min/km' })).toBeVisible()
@@ -132,6 +132,7 @@ test('direct activity URL loads detail with GPS map and recorded laps', async ({
   await expect(page.getByRole('heading', { name: 'Morning run' })).toBeVisible()
   await expect(page.getByTestId('garmin-training-metrics')).toContainText('Trainingsbelastung')
   await expect(page.getByTestId('garmin-training-metrics')).toContainText('191,5')
+  await page.getByTestId('activity-statistics').locator('summary').click()
   await expect(page.getByText('10 km/h')).toBeVisible()
 })
 
@@ -158,6 +159,30 @@ test('activity detail retains map, charts and labelled laps across mobile and ta
     const canvas = element.querySelector('canvas')
     return canvas && element.clientWidth > 0 ? Math.abs(element.clientWidth - canvas.clientWidth) : Infinity
   })).toBeLessThanOrEqual(1)
+})
+
+test('activity overview and open disclosures fit mobile and tablet', async ({ page }) => {
+  await page.route('**/api/activities/25', (route) => route.fulfill({ json: detail(25) }))
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/activities/25')
+
+  await expect(page.locator('dl[aria-label="Laufkennzahlen"] dt')).toHaveText([
+    'Distanz', 'Gesamtzeit', 'Ø Pace', 'Ø Herzfrequenz', 'Höhenanstieg',
+  ])
+  const statistics = page.getByTestId('activity-statistics')
+  const exportDetails = page.getByTestId('training-data-export')
+  await expect(statistics).toHaveJSProperty('open', false)
+  await expect(exportDetails).toHaveJSProperty('open', false)
+  await statistics.locator('summary').click()
+  await expect(statistics).toContainText('Zeit und Distanz')
+  await exportDetails.locator('summary').click()
+  await expect(page.getByLabel('Vorschau der Trainingszusammenfassung')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await expect(statistics).toContainText('Pace und Geschwindigkeit')
+  await expect(page.getByLabel('Vorschau der Trainingszusammenfassung')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
 })
 
 test('long activity shows measured running dynamics, linked intervals and pauses on mobile', async ({ page }) => {
@@ -236,6 +261,8 @@ test('workout table selection and chart clicks stay linked and reset together', 
     ],
   } }))
   await page.goto('/activities/24')
+  await page.getByTestId('activity-statistics').locator('summary').click()
+  await page.getByTestId('training-data-export').locator('summary').click()
   const intervalTable = page.getByTestId('workout-intervals')
   const thresholdRow = intervalTable.getByRole('row').filter({ hasText: 'Schwelle' })
 
@@ -255,6 +282,8 @@ test('training summary is usable and copies only selected metrics on mobile', as
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/activities/23')
 
+  const exportDetails = page.getByTestId('training-data-export')
+  await exportDetails.locator('summary').click()
   const summary = page.getByRole('region', { name: 'Trainingszusammenfassung' })
   await expect(summary).toBeVisible()
   await summary.getByLabel('Format').selectOption('yaml')

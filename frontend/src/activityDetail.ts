@@ -2,6 +2,80 @@ import type { ActivityDetail, ActivityRecord, Lap } from './api'
 
 const MAX_CHART_PACE_SECONDS_PER_KM = 17 * 60
 
+export function formatDuration(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return '–'
+  const total = Math.round(seconds)
+  return `${String(Math.floor(total / 3600)).padStart(2, '0')}:${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+export type RecordStatistics = {
+  averageStepLengthMeters: number | null
+  averageVerticalOscillationCentimeters: number | null
+  averageVerticalRatioPercent: number | null
+  averageGroundContactTimeMilliseconds: number | null
+  averageGroundContactBalancePercent: number | null
+  averageTemperatureCelsius: number | null
+  minimumTemperatureCelsius: number | null
+  maximumTemperatureCelsius: number | null
+}
+
+export function recordStatistics(records: ActivityRecord[]): RecordStatistics {
+  const intervals = records.slice(1).flatMap((record, index) => {
+    const previous = records[index]
+    const elapsed = record.elapsedSeconds !== null && previous.elapsedSeconds !== null
+      ? record.elapsedSeconds - previous.elapsedSeconds
+      : null
+    return elapsed !== null && Number.isFinite(elapsed) && elapsed > 0
+      ? [{ previous, record, elapsed }]
+      : []
+  })
+  const sortedIntervals = intervals.map(({ elapsed }) => elapsed).sort((a, b) => a - b)
+  const middle = Math.floor(sortedIntervals.length / 2)
+  const medianInterval = sortedIntervals.length
+    ? sortedIntervals.length % 2
+      ? sortedIntervals[middle]
+      : (sortedIntervals[middle - 1] + sortedIntervals[middle]) / 2
+    : null
+  const average = (metric: keyof Pick<ActivityRecord,
+    'stepLengthMeters' | 'verticalOscillationCentimeters' | 'verticalRatioPercent'
+    | 'groundContactTimeMilliseconds' | 'groundContactBalancePercent' | 'temperatureCelsius'>): number | null => {
+    if (medianInterval === null) return null
+    let weightedTotal = 0
+    let totalSeconds = 0
+    let contributingIntervals = 0
+    for (const { previous, record, elapsed } of intervals) {
+      const before = previous[metric]
+      const after = record[metric]
+      if (elapsed > medianInterval * 2
+        || typeof before !== 'number' || !Number.isFinite(before)
+        || typeof after !== 'number' || !Number.isFinite(after)) continue
+      weightedTotal += (before + after) / 2 * elapsed
+      totalSeconds += elapsed
+      contributingIntervals++
+    }
+    return contributingIntervals >= 2 ? weightedTotal / totalSeconds : null
+  }
+  const temperatures = records.map(({ temperatureCelsius }) => temperatureCelsius)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const temperatureRange = temperatures.reduce<[number | null, number | null]>(
+    ([minimum, maximum], value) => [
+      minimum === null ? value : Math.min(minimum, value),
+      maximum === null ? value : Math.max(maximum, value),
+    ],
+    [null, null],
+  )
+  return {
+    averageStepLengthMeters: average('stepLengthMeters'),
+    averageVerticalOscillationCentimeters: average('verticalOscillationCentimeters'),
+    averageVerticalRatioPercent: average('verticalRatioPercent'),
+    averageGroundContactTimeMilliseconds: average('groundContactTimeMilliseconds'),
+    averageGroundContactBalancePercent: average('groundContactBalancePercent'),
+    averageTemperatureCelsius: average('temperatureCelsius'),
+    minimumTemperatureCelsius: temperatureRange[0],
+    maximumTemperatureCelsius: temperatureRange[1],
+  }
+}
+
 export function formatPace(secondsPerKm: number | null): string {
   if (secondsPerKm === null || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0) return '–'
   const seconds = Math.round(secondsPerKm)
@@ -10,12 +84,16 @@ export function formatPace(secondsPerKm: number | null): string {
 
 export function activityPaceSpeed(detail: ActivityDetail) {
   const distance = detail.activity.distanceMeters
-  const averageSpeedMetersPerSecond = detail.garminActivityMetrics?.averageSpeedMetersPerSecond
-    ?? detail.averageSpeedMetersPerSecond
-    ?? (distance !== null && distance > 0 && detail.activity.elapsedSeconds !== null && detail.activity.elapsedSeconds > 0
-      ? distance / detail.activity.elapsedSeconds : null)
-  const movingSpeedMetersPerSecond = distance !== null && distance > 0 && detail.movingSeconds !== null && detail.movingSeconds > 0
+  const positive = (value: number | null | undefined): value is number =>
+    value !== null && value !== undefined && Number.isFinite(value) && value > 0
+  const averageSpeedMetersPerSecond = [
+    detail.garminActivityMetrics?.averageSpeedMetersPerSecond,
+    detail.averageSpeedMetersPerSecond,
+    positive(distance) && positive(detail.activity.elapsedSeconds) ? distance / detail.activity.elapsedSeconds : null,
+  ].find(positive) ?? null
+  const movingSpeed = positive(distance) && positive(detail.movingSeconds)
     ? distance / detail.movingSeconds : null
+  const movingSpeedMetersPerSecond = positive(movingSpeed) ? movingSpeed : null
   const speeds = detail.records.map(({ speedMetersPerSecond }) => speedMetersPerSecond)
     .filter((speed): speed is number => speed !== null && Number.isFinite(speed) && speed > 0)
   const maximumSpeedMetersPerSecond = speeds.length ? speeds.reduce((maximum, speed) => Math.max(maximum, speed), 0) : null
@@ -23,9 +101,9 @@ export function activityPaceSpeed(detail: ActivityDetail) {
     averageSpeedMetersPerSecond,
     movingSpeedMetersPerSecond,
     maximumSpeedMetersPerSecond,
-    averagePaceSecondsPerKm: averageSpeedMetersPerSecond && averageSpeedMetersPerSecond > 0 ? 1000 / averageSpeedMetersPerSecond : null,
-    movingPaceSecondsPerKm: movingSpeedMetersPerSecond && movingSpeedMetersPerSecond > 0 ? 1000 / movingSpeedMetersPerSecond : null,
-    bestPaceSecondsPerKm: maximumSpeedMetersPerSecond && maximumSpeedMetersPerSecond > 0 ? 1000 / maximumSpeedMetersPerSecond : null,
+    averagePaceSecondsPerKm: positive(averageSpeedMetersPerSecond) ? 1000 / averageSpeedMetersPerSecond : null,
+    movingPaceSecondsPerKm: positive(movingSpeedMetersPerSecond) ? 1000 / movingSpeedMetersPerSecond : null,
+    bestPaceSecondsPerKm: positive(maximumSpeedMetersPerSecond) ? 1000 / maximumSpeedMetersPerSecond : null,
   }
 }
 
@@ -39,6 +117,14 @@ export function descendedMeters(records: ActivityRecord[]): number | null {
     previous = record.altitudeMeters
   }
   return pairs ? total : null
+}
+
+export function activityAscentMeters(detail: Pick<ActivityDetail, 'activity' | 'laps'>): number | null {
+  const activityAscent = detail.activity.ascentMeters
+  if (activityAscent !== null && Number.isFinite(activityAscent)) return activityAscent
+  return detail.laps.length && detail.laps.every((lap) => lap.ascentMeters !== null && Number.isFinite(lap.ascentMeters))
+    ? detail.laps.reduce((total, lap) => total + lap.ascentMeters!, 0)
+    : null
 }
 
 export function recordExtrema(records: ActivityRecord[]) {

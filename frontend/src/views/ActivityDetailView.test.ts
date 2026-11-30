@@ -117,8 +117,83 @@ describe('Activity detail view', () => {
     expect(wrapper.text()).toContain('Für diesen Lauf sind keine GPS-Trackpunkte vorhanden.')
     expect(wrapper.text()).toContain('Für diesen Lauf sind keine Messpunkte vorhanden.')
     expect(wrapper.text()).toContain('Für diesen Lauf sind keine Runden oder zuverlässig ableitbaren Kilometer-Splits vorhanden.')
-    expect(wrapper.findAll('dl[aria-label="Laufkennzahlen"] dt')).toHaveLength(0)
+    expect(wrapper.findAll('dl[aria-label="Laufkennzahlen"] dt').map((node) => node.text())).toEqual([
+      'Distanz', 'Gesamtzeit', 'Ø Pace', 'Ø Herzfrequenz', 'Höhenanstieg',
+    ])
+    expect(wrapper.findAll('[data-testid="activity-statistics"] .statistics-group')).toHaveLength(0)
     expect(wrapper.find('[data-testid="garmin-training-metrics"]').exists()).toBe(false)
+  })
+
+  it('keeps the five-metric overview and orders collapsible statistics/export after activity sections', async () => {
+    getActivity.mockResolvedValueOnce({
+      ...noData,
+      activity: { ...noData.activity, elapsedSeconds: 3600, distanceMeters: 10000, averageHeartRate: 150, ascentMeters: 100 },
+      movingSeconds: 3500,
+      averageSpeedMetersPerSecond: 2.78,
+      maximumHeartRate: 180,
+      averageCadence: 85,
+      calories: 500,
+      garminTrainingMetrics: { aerobicTrainingEffect: 3.2, anaerobicTrainingEffect: 1.4, trainingLoad: 126 },
+      garminActivityMetrics: { activityName: 'Morning run', averageSpeedMetersPerSecond: 2.78 },
+      records: [0, 10, 20].map((elapsedSeconds, index) => ({
+        elapsedSeconds,
+        distanceMeters: index * 20,
+        latitude: null,
+        longitude: null,
+        altitudeMeters: [100, 110, 105][index],
+        speedMetersPerSecond: [2.5, 3, 3.2][index],
+        heartRate: 150 + index,
+        cadence: 80 + index,
+        stepLengthMeters: [1.2, 1.4, 1.6][index],
+        verticalOscillationCentimeters: [8, 10, 12][index],
+        verticalRatioPercent: [7, 8, 9][index],
+        groundContactTimeMilliseconds: [240, 250, 260][index],
+        groundContactBalancePercent: [49, 50, 51][index],
+        temperatureCelsius: [12, 14, 16][index],
+      })),
+      pauses: [{ startElapsedSeconds: 20, endElapsedSeconds: 30 }],
+    })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.findAll('.detail-panel').map((panel) => panel.find('h2, summary').text()))
+      .toEqual(['Trainingsanalyse', 'Laufstrecke', 'Trainingsverlauf', 'Timer-Pausen', 'Runden', 'Alle Statistiken', 'Trainingsdaten exportieren'])
+    expect(wrapper.findAll('dl[aria-label="Laufkennzahlen"] dt')).toHaveLength(5)
+    expect((wrapper.get('details[data-testid="activity-statistics"]').element as HTMLDetailsElement).open).toBe(false)
+    expect((wrapper.get('details[data-testid="training-data-export"]').element as HTMLDetailsElement).open).toBe(false)
+    await wrapper.get('details[data-testid="activity-statistics"] summary').trigger('click')
+    await wrapper.get('details[data-testid="training-data-export"] summary').trigger('click')
+
+    expect(wrapper.findAll('[data-testid="activity-statistics"] .statistics-group h3').map((heading) => heading.text()))
+      .toEqual(['Zeit und Distanz', 'Pace und Geschwindigkeit', 'Herzfrequenz', 'Training Effect', 'Laufeffizienz', 'Höhe', 'Kalorien und Flüssigkeit', 'Temperatur'])
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('00:58:20')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('Bewegungspace')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('5:50 min/km')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('170 spm')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('164 spm')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('Abstieg')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('5 m')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('1,4 m')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('14 °C')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('12 °C')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('16 °C')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).toContain('aus Records')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).not.toContain('Intensitätsminuten')
+    expect(wrapper.get('[data-testid="activity-statistics"]').text()).not.toContain('Selbsteinschätzung')
+    expect(wrapper.find('[data-testid="training-data-export"] textarea').exists()).toBe(true)
+    expect(wrapper.get('ul[aria-label="Trainingsphasen und Diagrammreferenzen"]').text()).toContain('Durchschnittsreferenz')
+    expect(wrapper.get('ul[aria-label="Trainingsphasen und Diagrammreferenzen"]').text()).toContain('50/50')
+    const chart = (id: string) => chartsMock.instances.find((instance) => instance.getDom().dataset.testid === id)!
+    const average = (id: string, label = 'Durchschnitt') =>
+      chart(id).options.series[0].markLine.data.find((line: any) => !Array.isArray(line) && line.name.includes(label))
+    expect(average('pace-chart').yAxis).toBeCloseTo(1000 / 2.78)
+    expect(average('heart-rate-chart').yAxis).toBe(150)
+    expect(average('cadence-chart').yAxis).toBe(170)
+    expect(average('step-length-chart').yAxis).toBeCloseTo(1.4)
+    expect(average('vertical-oscillation-chart').yAxis).toBe(10)
+    expect(average('vertical-ratio-chart').yAxis).toBe(8)
+    expect(average('ground-contact-time-chart').yAxis).toBe(250)
+    expect(average('ground-contact-balance-chart', '50/50').yAxis).toBe(50)
+    expect(average('temperature-chart').yAxis).toBe(14)
   })
 
   it('labels the horizontally scrollable lap table region', async () => {
@@ -142,11 +217,25 @@ describe('Activity detail view', () => {
     const wrapper = await mountDetail()
 
     expect(wrapper.find('[data-testid="workout-intervals"]').text()).toContain('Schnell')
+    expect(wrapper.findAll('.detail-panel').map((panel) => panel.find('h2, summary').text()))
+      .toEqual(['Laufstrecke', 'Trainingsverlauf', 'Workout-Intervalle', 'Timer-Pausen', 'Runden', 'Alle Statistiken', 'Trainingsdaten exportieren'])
     expect(wrapper.find('[data-testid="workout-intervals"] tbody tr').text()).toContain('1')
     expect(wrapper.find('[data-testid="timer-pauses"]').text()).toContain('00:02:10')
     expect(wrapper.find('[data-testid="timer-pauses"]').text()).toContain('00:02:25')
     expect(wrapper.find('[data-testid="laps"]').text()).toContain('2')
     expect(wrapper.find('[data-testid="laps"]').text()).not.toContain('Schnell')
+  })
+
+  it('keeps timer pauses directly before laps when there are no workout intervals', async () => {
+    getActivity.mockResolvedValueOnce({
+      ...noData,
+      pauses: [{ startElapsedSeconds: 10, endElapsedSeconds: 20 }],
+    })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.find('[data-testid="workout-intervals"]').exists()).toBe(false)
+    expect(wrapper.findAll('.detail-panel').map((panel) => panel.find('h2, summary').text()))
+      .toEqual(['Laufstrecke', 'Trainingsverlauf', 'Timer-Pausen', 'Runden', 'Alle Statistiken', 'Trainingsdaten exportieren'])
   })
 
   it('shows only executed workout laps, excludes repeat controls, and supports manual sorting', async () => {
@@ -209,12 +298,15 @@ describe('Activity detail view', () => {
     getActivity.mockResolvedValueOnce(interactiveDetail())
     const wrapper = await mountDetail()
     const pace = chartsMock.instances.find((chart) => chart.getDom().dataset.testid === 'pace-chart')!
-    expect(pace.options.series[0].markLine.data).toHaveLength(2)
+    const marks = pace.options.series[0].markLine.data
+    expect(marks.filter(Array.isArray)).toHaveLength(2)
+    expect(marks.find((mark: any) => !Array.isArray(mark) && mark.name === 'Durchschnitt').yAxis).toBe(1000)
     expect(pace.options.series[0].markArea.data.some((area: Array<{ xAxis: number; yAxis?: number }>) =>
       area[0].xAxis === 50 && area[0].yAxis !== undefined && area[1].xAxis === 100 && area[1].yAxis !== undefined)).toBe(true)
     const tooltip = pace.options.tooltip.formatter([{ data: [75, 340] }])
     expect(tooltip).toContain('Ist: 5:40 min/km')
     expect(tooltip).toContain('Ziel: 5:15–5:25 min/km')
+    expect(tooltip).toContain('Referenz: Ø Pace: 16:40 min/km')
 
     pace.click()
     await flushPromises()
@@ -280,7 +372,7 @@ describe('Activity detail view', () => {
     const wrapper = await mountDetail()
 
     expect(wrapper.get('h1').text()).toBe('Morning run')
-    expect(wrapper.text()).toContain('Gesamtzeit / verstrichene Zeit')
+    expect(wrapper.text()).toContain('Gesamtzeit')
     expect(wrapper.get('[data-testid="garmin-training-metrics"]').text()).toContain('3,7')
     expect(wrapper.get('[data-testid="garmin-training-metrics"]').text()).toContain('191,5')
     expect(wrapper.text()).toContain('9 km/h')

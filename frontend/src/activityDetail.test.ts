@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ActivityDetail } from './api'
-import { activityPaceSpeed, chartSeries, createTrainingSummary, descendedMeters, displayCadence, formatPace, lapPaceSecondsPerKm, lapRows, paceAxis, recordExtrema, serializeTrainingSummaryJson, serializeTrainingSummaryYaml } from './activityDetail'
+import { activityAscentMeters, activityPaceSpeed, chartSeries, createTrainingSummary, descendedMeters, displayCadence, formatDuration, formatPace, lapPaceSecondsPerKm, lapRows, paceAxis, recordExtrema, recordStatistics, serializeTrainingSummaryJson, serializeTrainingSummaryYaml } from './activityDetail'
 
 const trainingDetail: ActivityDetail = {
   activity: { id: 7, sport: 'running', subSport: null, startTime: '2026-11-10T23:30:00-02:00', elapsedSeconds: 3630.4, distanceMeters: 10039, averageHeartRate: 148.7, ascentMeters: 64.6 },
@@ -16,6 +16,92 @@ const trainingDetail: ActivityDetail = {
 }
 
 describe('activity detail formatting and chart preparation', () => {
+  it('formats durations as padded hh:mm:ss and rounds to the nearest second', () => {
+    expect(formatDuration(4466)).toBe('01:14:26')
+    expect(formatDuration(90)).toBe('00:01:30')
+    expect(formatDuration(0.6)).toBe('00:00:01')
+    expect(formatDuration(null)).toBe('–')
+    expect(formatDuration(Number.NaN)).toBe('–')
+    expect(formatDuration(-1)).toBe('–')
+  })
+
+  it('uses identical distance and time inputs for moving speed and pace', () => {
+    const result = activityPaceSpeed({ ...trainingDetail, movingSeconds: 3500 })
+    expect(result.movingSpeedMetersPerSecond).toBeCloseTo(10039 / 3500)
+    expect(result.movingPaceSecondsPerKm).toBeCloseTo(1000 / result.movingSpeedMetersPerSecond!)
+  })
+
+  it('rejects zero and non-finite pace inputs and falls back past invalid Garmin speed', () => {
+    const invalid = activityPaceSpeed({
+      ...trainingDetail,
+      averageSpeedMetersPerSecond: null,
+      movingSeconds: 0,
+      activity: { ...trainingDetail.activity, distanceMeters: 0, elapsedSeconds: 0 },
+      garminActivityMetrics: { activityName: null, averageSpeedMetersPerSecond: Number.NaN },
+    })
+    expect(invalid.averageSpeedMetersPerSecond).toBeNull()
+    expect(invalid.averagePaceSecondsPerKm).toBeNull()
+    expect(invalid.movingSpeedMetersPerSecond).toBeNull()
+    expect(invalid.movingPaceSecondsPerKm).toBeNull()
+
+    const fallback = activityPaceSpeed({
+      ...trainingDetail,
+      averageSpeedMetersPerSecond: 2,
+      garminActivityMetrics: { activityName: null, averageSpeedMetersPerSecond: 0 },
+    })
+    expect(fallback.averageSpeedMetersPerSecond).toBe(2)
+  })
+
+  it('calculates time-weighted dynamics averages and measured temperature extrema', () => {
+    const base = { distanceMeters: null, latitude: null, longitude: null, altitudeMeters: null, speedMetersPerSecond: null, heartRate: null, cadence: null }
+    expect(recordStatistics([
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 1.2, verticalOscillationCentimeters: 8, verticalRatioPercent: 7, groundContactTimeMilliseconds: 240, groundContactBalancePercent: 49, temperatureCelsius: 12 },
+      { ...base, elapsedSeconds: 10, stepLengthMeters: 1.4, verticalOscillationCentimeters: 10, verticalRatioPercent: 8, groundContactTimeMilliseconds: 250, groundContactBalancePercent: 50, temperatureCelsius: 14 },
+      { ...base, elapsedSeconds: 20, stepLengthMeters: 1.6, verticalOscillationCentimeters: 12, verticalRatioPercent: 9, groundContactTimeMilliseconds: 260, groundContactBalancePercent: 51, temperatureCelsius: 16 },
+    ])).toEqual({
+      averageStepLengthMeters: 1.4,
+      averageVerticalOscillationCentimeters: 10,
+      averageVerticalRatioPercent: 8,
+      averageGroundContactTimeMilliseconds: 250,
+      averageGroundContactBalancePercent: 50,
+      averageTemperatureCelsius: 14,
+      minimumTemperatureCelsius: 12,
+      maximumTemperatureCelsius: 16,
+    })
+  })
+
+  it('does not bridge missing/non-finite dynamics, repeated times, or long record gaps', () => {
+    const base = { distanceMeters: null, latitude: null, longitude: null, altitudeMeters: null, speedMetersPerSecond: null, heartRate: null, cadence: null }
+    const missing = recordStatistics([
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 1 },
+      { ...base, elapsedSeconds: 1, stepLengthMeters: null },
+      { ...base, elapsedSeconds: 2, stepLengthMeters: 2 },
+    ])
+    expect(missing.averageStepLengthMeters).toBeNull()
+
+    const nonFinite = recordStatistics([
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 1 },
+      { ...base, elapsedSeconds: 1, stepLengthMeters: 2 },
+      { ...base, elapsedSeconds: 2, stepLengthMeters: Number.NaN },
+    ])
+    expect(nonFinite.averageStepLengthMeters).toBeNull()
+
+    const repeatedTimes = recordStatistics([
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 1 },
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 2 },
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 3 },
+    ])
+    expect(repeatedTimes.averageStepLengthMeters).toBeNull()
+
+    const longGap = recordStatistics([
+      { ...base, elapsedSeconds: 0, stepLengthMeters: 1 },
+      { ...base, elapsedSeconds: 1, stepLengthMeters: 2 },
+      { ...base, elapsedSeconds: 2, stepLengthMeters: null },
+      { ...base, elapsedSeconds: 12, stepLengthMeters: 4 },
+    ])
+    expect(longGap.averageStepLengthMeters).toBeNull()
+  })
+
   it('uses Garmin average speed and derives moving and best pace only from available measurements', () => {
     const result = activityPaceSpeed({
       ...trainingDetail,
@@ -39,6 +125,16 @@ describe('activity detail formatting and chart preparation', () => {
       { elapsedSeconds: 2, distanceMeters: 10, latitude: null, longitude: null, altitudeMeters: null, speedMetersPerSecond: null, heartRate: null, cadence: null },
     ])).toEqual({ minimumAltitudeMeters: 10, maximumAltitudeMeters: 15, maximumCadenceStepsPerMinute: 160 })
     expect(recordExtrema([])).toEqual({ minimumAltitudeMeters: null, maximumAltitudeMeters: null, maximumCadenceStepsPerMinute: null })
+  })
+
+  it('prefers activity ascent and falls back only to complete recorded lap ascent', () => {
+    const laps = [
+      { lapNumber: 1, distanceMeters: 1000, durationSeconds: 360, averageSpeedMetersPerSecond: null, averageHeartRate: null, averageCadence: null, ascentMeters: 10, descentMeters: null },
+      { lapNumber: 2, distanceMeters: 1000, durationSeconds: 360, averageSpeedMetersPerSecond: null, averageHeartRate: null, averageCadence: null, ascentMeters: 15, descentMeters: null },
+    ]
+    expect(activityAscentMeters({ activity: trainingDetail.activity, laps })).toBe(64.6)
+    expect(activityAscentMeters({ activity: { ...trainingDetail.activity, ascentMeters: null }, laps })).toBe(25)
+    expect(activityAscentMeters({ activity: { ...trainingDetail.activity, ascentMeters: null }, laps: [{ ...laps[0], ascentMeters: null }] })).toBeNull()
   })
 
   it('formats pace and leaves unavailable or invalid values blank', () => {
