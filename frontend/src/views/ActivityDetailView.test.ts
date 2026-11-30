@@ -110,6 +110,14 @@ describe('Activity detail view', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  it('offers both visual downloads without changing the data export', async () => {
+    const wrapper = await mountDetail()
+
+    expect(wrapper.get('button[data-format="pdf"]').text()).toBe('Als PDF herunterladen')
+    expect(wrapper.get('button[data-format="png"]').text()).toBe('Als PNG herunterladen')
+    expect(wrapper.get('[data-testid="training-data-export"]').text()).toContain('JSON')
+  })
+
   it('labels metric groups and the table region while preserving optional and empty states', async () => {
     const wrapper = await mountDetail()
 

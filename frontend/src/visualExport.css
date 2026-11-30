@@ -1,0 +1,37 @@
+.visual-export-host {
+  position: fixed;
+  top: 0;
+  right: 100%;
+  pointer-events: none;
+  color: #17253a;
+  font: 16px/1.35 Arial, sans-serif;
+}
+
+.visual-export-page {
+  position: relative;
+  box-sizing: border-box;
+  width: 794px;
+  height: 1123px;
+  padding: 40px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.visual-export-body { height: 1021px; display: flow-root; }
+.visual-export-body section { margin-bottom: 12px; }
+.visual-export-page h1 { font-size: 30px; line-height: 1.15; }
+.visual-export-page h2 { font-size: 21px; }
+.visual-export-page h3 { font-size: 17px; }
+.visual-export-page :is(h1, h2, h3, p) { margin: 0 0 5px; white-space: pre-wrap; }
+.visual-export-page img { display: block; max-width: 100%; object-fit: contain; border-bottom: 1px solid #e2e8f0; }
+.visual-export-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.visual-export-page :is(th, td) { padding: 5px 6px; border-bottom: 1px solid #dce3eb; text-align: left; vertical-align: top; white-space: pre-wrap; }
+.visual-export-table { table-layout: fixed; }
+.visual-export-page .visual-export-table { font-size: 13px; }
+.visual-export-page th { background: #e8eff7; }
+.visual-export-page tr:nth-child(even) td { background: #f5f8fb; }
+.visual-export-metrics td:first-child { width: 46%; font-weight: bold; }
+.visual-export-legend { display: flex; flex-wrap: wrap; gap: 4px 15px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 13px; }
+.visual-export-legend li { display: flex; align-items: center; gap: 5px; }
+.visual-export-legend span { display: inline-block; width: 14px; height: 8px; }
+.visual-export-page footer { position: absolute; bottom: 25px; right: 40px; color: #43566a; font-size: 13px; }
