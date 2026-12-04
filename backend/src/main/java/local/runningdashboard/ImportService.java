@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,11 +29,12 @@ public class ImportService {
     private final Path dataDirectory;
     private final ImportProperties properties;
     private final DataMutationCoordinator mutations;
+    private final ApplicationEventPublisher events;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ImportService(GarminFitFixtureAdapter adapter, JdbcTemplate jdbc, TransactionTemplate transactions,
-                          @Value("${running-dashboard.data-directory}") String dataDirectory, ImportProperties properties,
-                          DataMutationCoordinator mutations) {
+                           @Value("${running-dashboard.data-directory}") String dataDirectory, ImportProperties properties,
+                           DataMutationCoordinator mutations, ApplicationEventPublisher events) {
         this.adapter = adapter;
         this.jdbc = jdbc;
         this.transactions = transactions;
@@ -40,11 +42,17 @@ public class ImportService {
         this.dataDirectory = Path.of(dataDirectory).toAbsolutePath().normalize();
         this.properties = properties;
         this.mutations = mutations;
+        this.events = events;
     }
 
     public ImportService(GarminFitFixtureAdapter adapter, JdbcTemplate jdbc, TransactionTemplate transactions,
                          String dataDirectory, ImportProperties properties) {
-        this(adapter, jdbc, transactions, dataDirectory, properties, new DataMutationCoordinator());
+        this(adapter, jdbc, transactions, dataDirectory, properties, new DataMutationCoordinator(), null);
+    }
+
+    public ImportService(GarminFitFixtureAdapter adapter, JdbcTemplate jdbc, TransactionTemplate transactions,
+                         String dataDirectory, ImportProperties properties, DataMutationCoordinator mutations) {
+        this(adapter, jdbc, transactions, dataDirectory, properties, mutations, null);
     }
 
     public ImportBatch importFiles(List<MultipartFile> files) {
@@ -97,6 +105,7 @@ public class ImportService {
             if (!"running".equals(decoded.sport())) return ImportOutcome.skipped();
             if (hashMatch != null) {
                 transactions.execute(status -> mergeFitDetails(hashMatch, decoded));
+                changed(hashMatch);
                 return ImportOutcome.duplicate(hashMatch);
             }
             List<Long> existing = existingActivities(decoded);
@@ -109,6 +118,7 @@ public class ImportService {
                     mergeFitDetails(activityId, decoded);
                     return null;
                 });
+                changed(activityId);
                 return ImportOutcome.duplicate(activityId);
             }
             if (existing.size() > 1) return ImportOutcome.ambiguousDuplicate();
@@ -117,6 +127,7 @@ public class ImportService {
             if (activityId == null) return ImportOutcome.failed();
             boolean retained = retainOriginal(hash, staged.path(), activityId);
             staged = null;
+            changed(activityId);
             return ImportOutcome.imported(activityId, retained);
         } catch (IOException exception) {
             return ImportOutcome.invalid(exception.getMessage() != null && exception.getMessage().contains("exactly one session") ? "MULTIPLE_ACTIVITIES" : "INVALID_FIT");
@@ -135,11 +146,17 @@ public class ImportService {
         int updated = jdbc.update("UPDATE activity SET garmin_activity_name = COALESCE(?, garmin_activity_name), garmin_average_speed_mps = COALESCE(?, garmin_average_speed_mps), garmin_training_effect = COALESCE(?, garmin_training_effect), garmin_anaerobic_training_effect = COALESCE(?, garmin_anaerobic_training_effect), garmin_activity_training_load = COALESCE(?, garmin_activity_training_load), garmin_enrichment_complete = TRUE WHERE id = ?",
                 metrics.activityName(), metrics.averageSpeedMetersPerSecond(), metrics.aerobicTrainingEffect(), metrics.anaerobicTrainingEffect(), metrics.trainingLoad(), activityId);
         if (updated != 1) throw new IllegalStateException("Imported activity is unavailable");
+        changed(activityId);
     }
 
     public void markGarminEnrichmentPending(long activityId) {
         if (jdbc.update("UPDATE activity SET garmin_enrichment_complete = FALSE WHERE id = ?", activityId) != 1)
             throw new IllegalStateException("Imported activity is unavailable");
+        changed(activityId);
+    }
+
+    private void changed(long activityId) {
+        if (events != null) events.publishEvent(new ActivityPdfChanged(activityId, false));
     }
 
     private StagedFile stage(InputStream input) throws Exception {

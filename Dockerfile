@@ -32,7 +32,7 @@ RUN sed -i 's|http://archive.ubuntu.com/|https://archive.ubuntu.com/|; s|http://
     rm -rf /var/lib/apt/lists/* && \
     groupadd --system --gid 10001 app && \
     useradd --system --uid 10001 --gid 10001 --no-create-home app && \
-    mkdir /data && chown 10001:10001 /data
+    mkdir /data /pdf-cache && chown 10001:10001 /data /pdf-cache
 COPY --from=backend --chown=10001:10001 /workspace/backend/build/libs/running-dashboard-backend-0.1.0-SNAPSHOT.jar /app/app.jar
 COPY --from=backend --chown=10001:10001 /healthcheck/Healthcheck.class /healthcheck/Healthcheck.class
 COPY --from=frontend /usr/local/bin/node /usr/local/bin/node

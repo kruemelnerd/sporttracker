@@ -23,6 +23,7 @@ services:
         target: DATABASE_PASSWORD
     volumes:
       - sporttracker-prod-fit:/data
+      - sporttracker-prod-pdf-cache:/pdf-cache
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
@@ -101,4 +102,7 @@ volumes:
     external: true
   sporttracker-prod-fit:
     name: sporttracker-prod-fit
+    external: true
+  sporttracker-prod-pdf-cache:
+    name: sporttracker-prod-pdf-cache
     external: true

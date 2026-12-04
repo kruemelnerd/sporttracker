@@ -6,7 +6,7 @@ Für die phasenweise Linux-/VM-/LXC-Erstinstallation siehe [Linux First Install]
 
 `compose.production.yaml` betreibt zwei Container: Spring Boot liefert zugleich die Vue-Oberfläche und REST-API aus einem JAR; PostgreSQL 18.6 ist der zweite Dienst. Compose stellt ein internes Netzwerk bereit. Nur die Anwendung veröffentlicht standardmäßig `127.0.0.1:8080`; PostgreSQL hat keinen Host-Port. LAN-Zugriff erfordert eine bewusst konfigurierte Firewall bzw. einen Reverse Proxy. Es gibt keinen Docker-Socket-Mount.
 
-Die externen Volumes `sporttracker-prod-postgres` und `sporttracker-prod-fit` speichern Datenbank bzw. FIT-Dateien. Das App-Volume wird unter `/data` eingebunden und enthält auch `originals/` und `.incoming/`. Container-Neuerstellung löscht diese externen Volumes nicht. Compose-Datei, Image-Referenz und Secrets liegen außerhalb der Datenvolumes.
+Die externen Volumes `sporttracker-prod-postgres`, `sporttracker-prod-fit` und `sporttracker-prod-pdf-cache` speichern Datenbank, FIT-Dateien bzw. regenerierbare PDF-Cache-Dateien. Das App-Volume wird unter `/data` eingebunden und enthält auch `originals/` und `.incoming/`; der Cache liegt separat unter `/pdf-cache` und ist nicht Teil der Backups. Container-Neuerstellung löscht diese externen Volumes nicht. Compose-Datei, Image-Referenz und Secrets liegen außerhalb der Datenvolumes.
 
 Linux-Rechner, VM oder unprivilegierter Proxmox-LXC, ein lokaler Reverse Proxy für LAN-Zugriff und das obligatorische SPDX-/Trivy-Gate vor jedem Deployment sind in [docs/proxmox-deployment.md](proxmox-deployment.md) beschrieben. Niemals auf dem Proxmox-VE-Host installieren.
 
@@ -31,6 +31,7 @@ Voraussetzungen: unterstütztes Linux-Zielsystem mit Bash und GNU coreutils (`re
    docker volume inspect sporttracker-prod-fit       # muss bei Neuinstallation fehlschlagen
    docker volume create sporttracker-prod-postgres
    docker volume create sporttracker-prod-fit
+   docker volume create sporttracker-prod-pdf-cache
    ```
 
 2. Secret-Dateien auf dem Host außerhalb des Repositories anlegen. Passwörter zufällig und unabhängig erzeugen; die App-Passwortdatei muss mit `postgres_app_password` übereinstimmen. PostgreSQL-Dateien müssen im Container für UID 999, App-Dateien für UID 10001 lesbar sein. Auf dem Host Modus `0400`, Verzeichniszugriff nur für den Betriebsbenutzer. Die `APP_DATABASE_URL`- und `APP_DATABASE_USERNAME`-Dateien enthalten keine Passwörter, sind aber ebenfalls nur für UID 10001 zugänglich zu machen. Keine Secret-Inhalte in Shell-History, Kommandoargumente oder Logs schreiben.
@@ -109,7 +110,7 @@ Readiness, API-Antworten und das tatsächliche Lesen wiederhergestellter FIT-Ori
 
 ## PDF-Export
 
-Der PDF-Endpunkt `POST /api/activities/{id}/pdf` (Header `X-Pacebase-PDF: 1`) druckt die bestehende Vue-Berichtsansicht beim Abruf mittels Chromium Headless Shell im App-Container. Chromium erhält die Berichtsdaten ohne GPS-Koordinaten. Die Druckansicht lädt keine Karte, keine externe URL und greift nicht auf die laufende App-API zu. Dateien für einen laufenden Export liegen nur in einem privaten temporären Verzeichnis unter `/tmp`; weder `/data` noch Backup oder PostgreSQL speichern PDFs.
+Der PDF-Endpunkt `POST /api/activities/{id}/pdf` (Header `X-Pacebase-PDF: 1`) druckt die bestehende Vue-Berichtsansicht mittels Chromium Headless Shell im App-Container. Chromium erhält die Berichtsdaten ohne GPS-Koordinaten. Die Druckansicht lädt keine Karte, keine externe URL und greift nicht auf die laufende App-API zu. Dateien für einen laufenden Export liegen nur in einem privaten temporären Verzeichnis unter `/tmp`. Standard-PDFs werden zusätzlich im separaten, persistenten `sporttracker-prod-pdf-cache` gespeichert; pro Import/Sync erfolgt eine begrenzte asynchrone Vorwärmung. Cache-Einträge verfallen 42 Tage nach Erstellung und Downloads verlängern die Frist nicht. Das Cache-Volume enthält ausschließlich regenerierbare PDFs/Metadaten und ist bewusst nicht Teil des Backups; bei Verlust werden PDFs beim nächsten Abruf bzw. Import/Sync neu erzeugt. Eine Layoutänderung erfordert eine Erhöhung der Cache-Formatversion in `ActivityPdfCache`.
 
 Beim Update müssen `compose.production.yaml` und `docker/chromium-seccomp.json` aus demselben Repository-Stand stammen. Das Profil basiert auf [Moby seccomp v0.3.0](https://github.com/moby/profiles/blob/4b8214fc4971e06172938a1f1554ccff6647ee80/seccomp/default.json) und erlaubt zusätzlich die für Chromium nötigen Namespace-Operationen und `chroot` im User-Namespace. Non-Root, `no-new-privileges`, read-only Root-Dateisystem und die App-Ressourcenlimits bleiben aktiv. Eine Host-Richtlinie, die verschachtelte User-Namespaces verbietet, kann den PDF-Start auch mit diesem Profil verhindern. In diesem Fall liefert der Export HTTP 503; die übrige Anwendung startet weiterhin. Die Sandbox bleibt aktiv. Bei einer frischen Installation auf Proxmox/LXC den Export mit einem synthetischen Lauf prüfen.
 
