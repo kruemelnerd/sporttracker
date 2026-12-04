@@ -40,7 +40,9 @@ jobs:
         run: npm ci --prefix frontend
       - name: Install Chromium and system dependencies
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Run complete test suite
         run: ./scripts/test-all.sh
 

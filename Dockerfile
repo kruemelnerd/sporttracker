@@ -3,6 +3,8 @@ FROM node:26-bookworm@sha256:893ea48106e988a5f91e69629d6472600daa9d0494adf7db87e
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
+RUN PLAYWRIGHT_BROWSERS_PATH=/browsers ./node_modules/.bin/playwright install --only-shell chromium && \
+    mkdir /pdf-browser && mv /browsers/chromium_headless_shell-* /pdf-browser/
 COPY frontend/ ./
 RUN npm run build
 
@@ -22,6 +24,10 @@ WORKDIR /app
 RUN sed -i 's|http://archive.ubuntu.com/|https://archive.ubuntu.com/|; s|http://security.ubuntu.com/|https://security.ubuntu.com/|' /etc/apt/sources.list.d/ubuntu.sources && \
     apt-get -o Acquire::Retries=0 update && \
     apt-get -o Acquire::Retries=0 install --only-upgrade --yes --no-install-recommends apt libapt-pkg6.0t64 libbrotli1 && \
+    apt-get -o Acquire::Retries=0 install --yes --no-install-recommends \
+      fonts-liberation fontconfig libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libatomic1 \
+      libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 \
+      libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 && \
     dpkg-query -W apt libapt-pkg6.0t64 | cut -f2 | while read -r version; do dpkg --compare-versions "$version" ge 2.8.4ubuntu0.1 || exit 1; done && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd --system --gid 10001 app && \
@@ -29,8 +35,15 @@ RUN sed -i 's|http://archive.ubuntu.com/|https://archive.ubuntu.com/|; s|http://
     mkdir /data && chown 10001:10001 /data
 COPY --from=backend --chown=10001:10001 /workspace/backend/build/libs/running-dashboard-backend-0.1.0-SNAPSHOT.jar /app/app.jar
 COPY --from=backend --chown=10001:10001 /healthcheck/Healthcheck.class /healthcheck/Healthcheck.class
+COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend /pdf-browser/ /app/browsers/
+COPY --from=frontend /frontend/node_modules/playwright-core /app/pdf/node_modules/playwright-core
+COPY --from=frontend /frontend/dist /app/pdf/dist
+COPY --from=frontend /frontend/render-pdf.mjs /app/pdf/render-pdf.mjs
 ENV SPRING_PROFILES_ACTIVE=container \
-    DATA_DIRECTORY=/data
+    DATA_DIRECTORY=/data \
+    PDF_RENDER_SCRIPT=/app/pdf/render-pdf.mjs \
+    PLAYWRIGHT_BROWSERS_PATH=/app/browsers
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

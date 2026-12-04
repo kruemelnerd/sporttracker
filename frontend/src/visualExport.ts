@@ -21,6 +21,14 @@ type TrainingDetails = {
   laps: ElapsedBounds[]
 }
 
+export function trainingFilename(startTime: string, distanceMeters: number | null) {
+  const date = new Date(startTime)
+  const year = String(date.getFullYear()).padStart(4, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `training_${year}-${month}-${day}_${Math.floor(Math.max(0, distanceMeters ?? 0) / 1000)}km`
+}
+
 const width = 794
 const height = 1123
 const pixelRatio = 2.5
@@ -152,9 +160,10 @@ function exportSections(
   return sections
 }
 
-function paginate(host: HTMLElement, sections: Section[]) {
+function paginate(host: HTMLElement, sections: Section[], maxPages: number) {
   const pages: HTMLElement[] = []
   const newPage = () => {
+    if (pages.length === maxPages) throw new Error('Report page limit exceeded')
     const page = element('article')
     page.className = 'visual-export-page'
     const body = element('div')
@@ -218,7 +227,7 @@ function paginate(host: HTMLElement, sections: Section[]) {
   return pages
 }
 
-function download(name: string, file: Blob) {
+export function download(name: string, file: Blob) {
   const url = URL.createObjectURL(file)
   const link = element('a')
   link.href = url
@@ -245,26 +254,37 @@ export async function withExportDeadline<T>(result: Promise<T>): Promise<T> {
   }
 }
 
-export async function downloadVisualExport(
-  format: VisualExportFormat,
+export function createExportPages(
+  source: HTMLElement,
+  charts: ((target: HTMLElement) => ECharts)[],
+  trainingDetails: TrainingDetails,
+  maxPages = Infinity,
+) {
+  const host = element('div')
+  host.className = 'visual-export-host'
+  document.body.append(host)
+  try {
+    const pages = paginate(host, exportSections(source, host, charts, trainingDetails), maxPages)
+    return { host, pages }
+  } catch (error) {
+    host.remove()
+    throw error
+  }
+}
+
+export async function downloadPng(
+  filename: string,
   source: HTMLElement,
   charts: ((target: HTMLElement) => ECharts)[],
   trainingDetails: TrainingDetails,
   isCurrent: () => boolean,
 ) {
-  const host = element('div')
-  host.className = 'visual-export-host'
+  const { host, pages } = createExportPages(source, charts, trainingDetails)
   host.setAttribute('aria-hidden', 'true')
-  document.body.append(host)
   try {
-    const pages = paginate(host, exportSections(source, host, charts, trainingDetails))
     const { toCanvas } = await import('html-to-image')
-    const pdf = format === 'pdf'
-      ? new (await import('jspdf')).jsPDF({ format: 'a4', unit: 'mm', compress: true })
-      : null
-    pdf?.setCreationDate("D:20000101000000+00'00'")
     const images: Blob[] = []
-    for (const [index, page] of pages.entries()) {
+    for (const page of pages) {
       if (!isCurrent()) return
       await withExportDeadline(Promise.all(Array.from(page.querySelectorAll('img'), (image) => image.decode())))
       const canvas = await withExportDeadline(toCanvas(page, { width, height, pixelRatio, skipFonts: true, backgroundColor: '#ffffff' }))
@@ -272,30 +292,23 @@ export async function downloadVisualExport(
         const blob = await withExportDeadline(new Promise<Blob>((resolve, reject) => canvas.toBlob(
           (image) => image ? resolve(image) : reject(new Error('Page could not be encoded')), 'image/png',
         )))
-        if (pdf) {
-          if (index) pdf.addPage()
-          pdf.addImage(new Uint8Array(await blob.arrayBuffer()), 'PNG', 0, 0, 210, 297, `page-${index}`, 'FAST')
-        } else {
-          images.push(blob)
-        }
+        images.push(blob)
       } finally {
         canvas.width = canvas.height = 0
         page.remove()
       }
     }
     if (!isCurrent()) return
-    if (pdf) {
-      download('training.pdf', pdf.output('blob'))
-    } else if (images.length === 1) {
-      download('training.png', images[0])
+    if (images.length === 1) {
+      download(`${filename}.png`, images[0])
     } else {
       const { zipSync } = await import('fflate')
       const digits = Math.max(2, String(images.length).length)
       const entries = await Promise.all(images.map(async (image, index) => [
-        `training-${String(index + 1).padStart(digits, '0')}.png`, new Uint8Array(await image.arrayBuffer()),
+        `${filename}-${String(index + 1).padStart(digits, '0')}.png`, new Uint8Array(await image.arrayBuffer()),
       ] as const))
       const zip = zipSync(Object.fromEntries(entries), { level: 0, mtime: new Date(2000, 0, 1) })
-      if (isCurrent()) download('training-png.zip', new Blob([new Uint8Array(zip)], { type: 'application/zip' }))
+      if (isCurrent()) download(`${filename}-png.zip`, new Blob([new Uint8Array(zip)], { type: 'application/zip' }))
     }
   } finally {
     host.remove()

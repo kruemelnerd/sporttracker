@@ -3,6 +3,7 @@ services:
     image: ${SPORTTRACKER_IMAGE:?Set SPORTTRACKER_IMAGE repository}@${SPORTTRACKER_IMAGE_DIGEST:?Set SPORTTRACKER_IMAGE_DIGEST to sha256:<digest>}
     # restart: unless-stopped does not restart an unhealthy process; automated recovery is M8.4.
     restart: unless-stopped
+    init: true
     depends_on:
       db:
         condition: service_healthy
@@ -26,7 +27,9 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./docker/chromium-seccomp.json
     pids_limit: 256
     mem_limit: 1g
     cpus: 1.50

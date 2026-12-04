@@ -107,6 +107,16 @@ Readiness, API-Antworten und das tatsächliche Lesen wiederhergestellter FIT-Ori
 - PostgreSQL-Port nicht öffentlich veröffentlichen. Zugriff auf Docker-Daemon entspricht Host-Root und ist auf Administratoren zu beschränken. Keine Docker-Socket-Mounts hinzufügen.
 - Sicherheitsupdates kontrolliert gegen PostgreSQL-Kompatibilität, Image-Digests und Restore-Test prüfen. Intervals.icu bleibt optional und ist im Produktions-Basis-Compose deaktiviert.
 
+## PDF-Export
+
+Der PDF-Endpunkt `POST /api/activities/{id}/pdf` (Header `X-Pacebase-PDF: 1`) druckt die bestehende Vue-Berichtsansicht beim Abruf mittels Chromium Headless Shell im App-Container. Chromium erhält die Berichtsdaten ohne GPS-Koordinaten. Die Druckansicht lädt keine Karte, keine externe URL und greift nicht auf die laufende App-API zu. Dateien für einen laufenden Export liegen nur in einem privaten temporären Verzeichnis unter `/tmp`; weder `/data` noch Backup oder PostgreSQL speichern PDFs.
+
+Beim Update müssen `compose.production.yaml` und `docker/chromium-seccomp.json` aus demselben Repository-Stand stammen. Das Profil basiert auf [Moby seccomp v0.3.0](https://github.com/moby/profiles/blob/4b8214fc4971e06172938a1f1554ccff6647ee80/seccomp/default.json) und erlaubt zusätzlich die für Chromium nötigen Namespace-Operationen und `chroot` im User-Namespace. Non-Root, `no-new-privileges`, read-only Root-Dateisystem und die App-Ressourcenlimits bleiben aktiv. Eine Host-Richtlinie, die verschachtelte User-Namespaces verbietet, kann den PDF-Start auch mit diesem Profil verhindern. In diesem Fall liefert der Export HTTP 503; die übrige Anwendung startet weiterhin. Die Sandbox bleibt aktiv. Bei einer frischen Installation auf Proxmox/LXC den Export mit einem synthetischen Lauf prüfen.
+
+Pro App-Instanz läuft höchstens ein Export; gleichzeitig eintreffende Anfragen erhalten HTTP 503 und können danach erneut versucht werden. Der Abruf hat ein Zeitbudget von 35 Sekunden, das lesende Laden der Datenbank 5 Sekunden. Die Eingabe ist auf 32 MiB und das Ergebnis auf 100 Seiten bzw. 16 MiB begrenzt. Sortierung und Zeitzone werden je Abruf übernommen. Entwicklungssetup siehe [README](../README.md#pdf--und-png-export).
+
+**Messung (Linux/amd64, fünf Renderstarts, 1,5 CPUs):** Eine synthetische Aktivität mit 337 Messpunkten, 84 Runden, Workout-Zielen und 11 Diagrammen ergab 17 A4-Seiten (1,85 MB). Der Worker inklusive Chromium-Start und PDF-Ausgabe benötigte 3,34–4,31 s (Median 4,11 s); der höchste cgroup-Speicherpeak war 327 MiB, gerundet auf volle MiB. Gemessen wurde im separaten, netzlosen Testcontainer; HTTP, PostgreSQL und die JVM sind in diesen Werten nicht enthalten. Die lokale Docker-Imagegröße (`docker image inspect`, Feld `Size`) stieg von 501 MB auf 1.479 MB (+977 MB, gerundet).
+
 ## Regressionstest-Isolation
 
 `./scripts/test-all.sh` erzeugt pro Lauf ein zufälliges `sporttracker-ci-<run-id>`-Projekt, eigene Datenbank/Benutzer, dynamische Loopback-Ports und ein eigenes Testvolume über `compose.test.yaml`. Vor jedem Reset werden Identität und Laufmarker geprüft; das Cleanup entfernt nur eindeutig diesem Lauf zugeordnete Ressourcen. Nicht direkt gegen `compose.yaml`, bestehende Produktivressourcen oder das alte `compose.e2e.yaml` testen. Backend/Playwright verlangen die konsistente `TEST_*`-Umgebung des Runners.
