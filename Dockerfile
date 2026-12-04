@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.gradle/caches \
     ./gradlew --no-daemon --max-workers=2 -PbuildCommit="$BUILD_COMMIT" -PfrontendBuildOutput=/frontend-build bootJar && \
     mkdir -p /healthcheck && javac -d /healthcheck /workspace/docker/healthcheck/Healthcheck.java
 
-FROM eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99 AS runtime
+FROM eclipse-temurin:25-jre-noble@sha256:5136db48248b6159e43f6f1ce535fa5d06eb8848f1afbb13d31f4ac1c7f8cc66 AS runtime
 WORKDIR /app
 RUN sed -i 's|http://archive.ubuntu.com/|https://archive.ubuntu.com/|; s|http://security.ubuntu.com/|https://security.ubuntu.com/|' /etc/apt/sources.list.d/ubuntu.sources && \
     apt-get -o Acquire::Retries=0 update && \
