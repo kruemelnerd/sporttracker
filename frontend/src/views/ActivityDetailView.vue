@@ -1,6 +1,6 @@
 <template>
   <section ref="detailElement" class="detail">
-    <RouterLink class="back-link" to="/">← Zurück zum Dashboard</RouterLink>
+    <RouterLink v-if="!pdfDetail" class="back-link" to="/">← Zurück zum Dashboard</RouterLink>
     <p v-if="loading" role="status">Laufdetails werden geladen …</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-if="detail && !loading && !error">
@@ -9,7 +9,7 @@
           <h1>{{ detail.garminActivityMetrics.activityName ?? 'Lauf' }}</h1>
           <p class="activity-summary">{{ detail.activity.subSport ?? detail.activity.sport }} · {{ date(detail.activity.startTime) }}</p>
         </div>
-        <details ref="exportMenu" class="visual-download">
+        <details v-if="!pdfDetail" ref="exportMenu" class="visual-download">
           <summary>Herunterladen</summary>
           <div class="download-options">
             <button type="button" data-format="pdf" :disabled="exporting" @click="downloadActivity('pdf')">Als PDF herunterladen</button>
@@ -37,7 +37,7 @@
         </dl>
       </section>
 
-      <section class="detail-panel" aria-labelledby="map-heading">
+      <section v-if="!pdfDetail" class="detail-panel" aria-labelledby="map-heading">
         <h2 id="map-heading">Laufstrecke</h2>
         <div v-if="routeVisible" ref="mapElement" class="map" aria-label="Karte mit GPS-Track"></div>
         <p v-if="!routeVisible">Für diesen Lauf sind keine GPS-Trackpunkte vorhanden.</p>
@@ -135,7 +135,7 @@
       </section>
 
       <ActivityStatistics :detail="detail" />
-      <TrainingSummaryExport :detail="detail" />
+      <TrainingSummaryExport v-if="!pdfDetail" :detail="detail" />
     </template>
   </section>
 </template>
@@ -159,7 +159,8 @@ import type { VisualExportFormat } from '../visualExport'
 
 echartsUse([LineChart, DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TitleComponent, TooltipComponent, CanvasRenderer])
 
-const currentRoute = useRoute()
+const props = defineProps<{ pdfDetail?: ActivityDetail; pdfSort?: WorkoutSort; pdfDirection?: WorkoutDirection }>()
+const currentRoute = props.pdfDetail ? null : useRoute()
 const detail = ref<ActivityDetail | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -179,13 +180,13 @@ const groundContactTimeElement = ref<HTMLElement | null>(null)
 const groundContactBalanceElement = ref<HTMLElement | null>(null)
 const temperatureElement = ref<HTMLElement | null>(null)
 const powerElement = ref<HTMLElement | null>(null)
-const intervalSort = ref<WorkoutSort>('execution')
-const intervalDirection = ref<WorkoutDirection>('asc')
+const intervalSort = ref<WorkoutSort>(props.pdfSort ?? 'execution')
+const intervalDirection = ref<WorkoutDirection>(props.pdfDirection ?? 'asc')
 const selectedIntervalId = ref<string | null>(null)
 let map: ReturnType<typeof L.map> | null = null
 let chartInstances: ECharts[] = []
 const chartMetrics = new WeakMap<ECharts, WorkoutMetric | null>()
-const exportCharts = new WeakMap<ECharts, (element: HTMLElement) => ECharts>()
+let exportCharts: ((element: HTMLElement) => ECharts)[] = []
 let chartResizeObserver: ResizeObserver | null = null
 let requestId = 0
 
@@ -331,13 +332,25 @@ async function downloadActivity(format: VisualExportFormat) {
   exporting.value = true
   exportError.value = ''
   try {
-    const { downloadVisualExport } = await import('../visualExport')
-    if (currentRequest !== requestId || !detailElement.value) return
-    await downloadVisualExport(
-      format, detailElement.value, chartInstances.map((chart) => exportCharts.get(chart)!),
-      { steps: detail.value.workoutSteps ?? [], intervals: sortedIntervalRows.value, laps: laps.value },
-      () => currentRequest === requestId,
-    )
+    const { download, downloadPng, trainingFilename } = await import('../visualExport')
+    if (currentRequest !== requestId || !detailElement.value || !detail.value) return
+    const { id, startTime, distanceMeters } = detail.value.activity
+    if (format === 'pdf') {
+      const query = new URLSearchParams({
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        sort: intervalSort.value, direction: intervalDirection.value,
+      })
+      const response = await fetch(`/api/activities/${id}/pdf?${query}`, {
+        method: 'POST', headers: { 'X-Pacebase-PDF': '1' }, signal: AbortSignal.timeout(45_000),
+      })
+      const filename = response.headers.get('Content-Disposition')?.match(/^attachment; filename="(training_\d{4}-\d{2}-\d{2}_\d+km\.pdf)"$/)?.[1]
+      if (!response.ok || !filename) throw new Error('PDF download failed')
+      const pdf = await response.blob()
+      if (currentRequest === requestId) download(filename, pdf)
+    } else {
+      await downloadPng(trainingFilename(startTime, distanceMeters), detailElement.value,
+        exportCharts, exportTrainingDetails(), () => currentRequest === requestId)
+    }
     if (currentRequest === requestId && exportMenu.value) {
       exportMenu.value.open = false
       exportMenu.value.querySelector('summary')?.focus()
@@ -351,7 +364,11 @@ async function downloadActivity(format: VisualExportFormat) {
   }
 }
 
-async function loadActivity(id: string) {
+function exportTrainingDetails() {
+  return { steps: detail.value?.workoutSteps ?? [], intervals: sortedIntervalRows.value, laps: laps.value }
+}
+
+async function loadActivity(id?: string) {
   const currentRequest = ++requestId
   disposeVisuals()
   selectedIntervalId.value = null
@@ -359,13 +376,13 @@ async function loadActivity(id: string) {
   error.value = null
   exportError.value = ''
   try {
-    const activity = await getActivity(id)
+    const activity = props.pdfDetail ?? await getActivity(id!)
     if (currentRequest !== requestId) return
     detail.value = activity
     loading.value = false
     await nextTick()
     if (currentRequest !== requestId) return
-    if (routePointsForMap.value.length >= 2 && mapElement.value) {
+    if (!props.pdfDetail && routePointsForMap.value.length >= 2 && mapElement.value) {
       map = L.map(mapElement.value).fitBounds(routePointsForMap.value, { padding: [20, 20] })
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map)
       L.polyline(routePointsForMap.value, { color: '#2563eb', weight: 4 }).addTo(map)
@@ -373,17 +390,18 @@ async function loadActivity(id: string) {
       L.marker(routePointsForMap.value.at(-1)!).addTo(map).bindTooltip('Ziel')
     }
     if (charts.value.pace.length) {
-      if (hasValues(charts.value.pace) && paceElement.value) chartInstances.push(makeChart(paceElement.value, 'Pace', charts.value.pace, 'min/km', 'pace', true, chartReferences.value.pace))
-      if (hasValues(charts.value.heartRate) && heartElement.value) chartInstances.push(makeChart(heartElement.value, 'Herzfrequenz', charts.value.heartRate, 'bpm', 'heartRate', false, chartReferences.value.heartRate))
-      if (hasValues(charts.value.elevation) && elevationElement.value) chartInstances.push(makeChart(elevationElement.value, 'Höhenprofil', charts.value.elevation, 'm'))
-      if (hasValues(charts.value.cadence) && cadenceElement.value) chartInstances.push(makeChart(cadenceElement.value, 'Kadenz', charts.value.cadence.map(([x, value]) => [x, value === null ? null : value * 2]), 'steps/min', 'cadence', false, chartReferences.value.cadence))
-      if (hasValues(charts.value.stepLength) && stepLengthElement.value) chartInstances.push(makeChart(stepLengthElement.value, 'Schrittlänge', charts.value.stepLength, 'm', null, false, chartReferences.value.stepLength))
-      if (hasValues(charts.value.verticalOscillation) && verticalOscillationElement.value) chartInstances.push(makeChart(verticalOscillationElement.value, 'Vertikale Bewegung', charts.value.verticalOscillation, 'cm', null, false, chartReferences.value.verticalOscillation))
-      if (hasValues(charts.value.verticalRatio) && verticalRatioElement.value) chartInstances.push(makeChart(verticalRatioElement.value, 'Vertikales Verhältnis', charts.value.verticalRatio, '%', null, false, chartReferences.value.verticalRatio))
-      if (hasValues(charts.value.groundContactTime) && groundContactTimeElement.value) chartInstances.push(makeChart(groundContactTimeElement.value, 'Bodenkontaktzeit', charts.value.groundContactTime, 'ms', null, false, chartReferences.value.groundContactTime))
-      if (hasValues(charts.value.groundContactBalance) && groundContactBalanceElement.value) chartInstances.push(makeChart(groundContactBalanceElement.value, 'Bodenkontaktbalance', charts.value.groundContactBalance, '%', null, false, chartReferences.value.groundContactBalance))
-      if (hasValues(charts.value.temperature) && temperatureElement.value) chartInstances.push(makeChart(temperatureElement.value, 'Temperatur', charts.value.temperature, '°C', null, false, chartReferences.value.temperature))
-      if (hasValues(charts.value.power) && powerElement.value) chartInstances.push(makeChart(powerElement.value, 'Laufleistung', charts.value.power, 'W', 'power'))
+      if (paceElement.value) addChart(paceElement.value, 'Pace', charts.value.pace, 'min/km', 'pace', true, chartReferences.value.pace)
+      if (heartElement.value) addChart(heartElement.value, 'Herzfrequenz', charts.value.heartRate, 'bpm', 'heartRate', false, chartReferences.value.heartRate)
+      if (elevationElement.value) addChart(elevationElement.value, 'Höhenprofil', charts.value.elevation, 'm')
+      if (cadenceElement.value) addChart(cadenceElement.value, 'Kadenz', charts.value.cadence.map(([x, value]) => [x, value === null ? null : value * 2]), 'steps/min', 'cadence', false, chartReferences.value.cadence)
+      if (stepLengthElement.value) addChart(stepLengthElement.value, 'Schrittlänge', charts.value.stepLength, 'm', null, false, chartReferences.value.stepLength)
+      if (verticalOscillationElement.value) addChart(verticalOscillationElement.value, 'Vertikale Bewegung', charts.value.verticalOscillation, 'cm', null, false, chartReferences.value.verticalOscillation)
+      if (verticalRatioElement.value) addChart(verticalRatioElement.value, 'Vertikales Verhältnis', charts.value.verticalRatio, '%', null, false, chartReferences.value.verticalRatio)
+      if (groundContactTimeElement.value) addChart(groundContactTimeElement.value, 'Bodenkontaktzeit', charts.value.groundContactTime, 'ms', null, false, chartReferences.value.groundContactTime)
+      if (groundContactBalanceElement.value) addChart(groundContactBalanceElement.value, 'Bodenkontaktbalance', charts.value.groundContactBalance, '%', null, false, chartReferences.value.groundContactBalance)
+      if (temperatureElement.value) addChart(temperatureElement.value, 'Temperatur', charts.value.temperature, '°C', null, false, chartReferences.value.temperature)
+      if (powerElement.value) addChart(powerElement.value, 'Laufleistung', charts.value.power, 'W', 'power')
+      if (props.pdfDetail) return
       if (chartInstances.length > 1) connect(chartInstances)
       chartResizeObserver = new ResizeObserver((entries) => {
         const changedElements = new Set(entries.map(({ target }) => target))
@@ -399,15 +417,23 @@ async function loadActivity(id: string) {
   }
 }
 
+function addChart(
+  element: HTMLElement, name: string, data: [number, number | null][], unit: string,
+  metric: WorkoutMetric | null = null, inverse = false, references: Array<{ name: string; value: number }> = [],
+) {
+  exportCharts.push((target) => makeChart(target, name, data, unit, metric, inverse, references, true))
+  if (!props.pdfDetail) chartInstances.push(makeChart(element, name, data, unit, metric, inverse, references, false))
+}
+
 function makeChart(
   element: HTMLElement,
   name: string,
   data: [number, number | null][],
   unit: string,
-  metric: WorkoutMetric | null = null,
-  inverse = false,
-  references: Array<{ name: string; value: number }> = [],
-  forExport = false,
+  metric: WorkoutMetric | null,
+  inverse: boolean,
+  references: Array<{ name: string; value: number }>,
+  forExport: boolean,
 ) {
   const chart = forExport ? init(element, undefined, { devicePixelRatio: 2.5 }) : init(element)
   const coordinate = charts.value.coordinate
@@ -489,7 +515,6 @@ function makeChart(
   }
   if (forExport) return chart
   chartMetrics.set(chart, metric)
-  exportCharts.set(chart, (element) => makeChart(element, name, data, unit, metric, inverse, references, true))
   chart.getZr().on('click', (event) => {
     if (!chart.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
     const [x] = chart.convertFromPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY]) as number[]
@@ -512,12 +537,28 @@ function disposeVisuals() {
   map = null
   chartInstances.forEach((chart) => chart.dispose())
   chartInstances = []
+  exportCharts = []
 }
 
 onMounted(async () => {
-  await loadActivity(String(currentRoute.params.id))
+  if (currentRoute) {
+    await loadActivity(String(currentRoute.params.id))
+    return
+  }
+  try {
+    await loadActivity()
+    if (error.value || !detailElement.value) throw new Error('PDF view unavailable')
+    const { createExportPages } = await import('../visualExport')
+    const { host } = createExportPages(detailElement.value, exportCharts, exportTrainingDetails(), 100)
+    await Promise.all(Array.from(host.querySelectorAll('img'), (image) => image.decode()))
+    disposeVisuals()
+    document.getElementById('app')?.remove()
+    document.documentElement.dataset.pdf = 'ready'
+  } catch {
+    document.documentElement.dataset.pdf = 'failed'
+  }
 })
-watch(() => currentRoute.params.id, (id) => id && loadActivity(String(id)))
+if (currentRoute) watch(() => currentRoute.params.id, (id) => id && loadActivity(String(id)))
 onUnmounted(() => { requestId++; disposeVisuals() })
 </script>
 

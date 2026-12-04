@@ -1,5 +1,11 @@
 import { expect, it, vi } from 'vitest'
-import { withExportDeadline } from './visualExport'
+import { trainingFilename, withExportDeadline } from './visualExport'
+
+it('rounds the download distance down and uses zero for missing distance', () => {
+  const date = '2026-12-04T12:00:00'
+  expect(trainingFilename(date, 10999.9)).toBe('training_2026-12-04_10km')
+  expect(trainingFilename(date, null)).toBe('training_2026-12-04_0km')
+})
 
 it('rejects a stalled renderer so the export can be retried', async () => {
   vi.useFakeTimers()

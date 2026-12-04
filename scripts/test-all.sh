@@ -12,14 +12,14 @@ esac
 for name in TEST_DATABASE_URL TEST_DATABASE_NAME TEST_DATABASE_USERNAME TEST_DATABASE_PASSWORD TEST_DATABASE_PORT \
   TEST_RUN_ID TEST_COMPOSE_PROJECT TEST_BACKEND_URL TEST_FRONTEND_URL TEST_DATA_DIRECTORY \
   DATABASE_URL DATABASE_USERNAME DATABASE_PASSWORD SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME \
-  SPRING_DATASOURCE_PASSWORD SPRING_APPLICATION_JSON; do
+  SPRING_DATASOURCE_PASSWORD SPRING_APPLICATION_JSON TEST_PDF_IMAGE; do
   if [[ -n "${!name:-}" ]]; then
     echo "$name must not be set; this runner owns the isolated test connection" >&2
     exit 2
   fi
 done
 
-for command in docker git java jq node npm openssl python3; do
+for command in docker git java jq node npm openssl pdftotext python3; do
   command -v "$command" >/dev/null || { echo "Required command not found: $command" >&2; exit 2; }
 done
 docker compose version >/dev/null
@@ -33,7 +33,9 @@ TEST_DATABASE_USERNAME="$TEST_DATABASE_NAME"
 TEST_DATABASE_PASSWORD=$(openssl rand -hex 24)
 TEST_DATA_DIRECTORY="/tmp/running-dashboard-test-$TEST_RUN_ID"
 TEST_COMPOSE_FILE="$ROOT_DIR/compose.test.yaml"
+TEST_PDF_IMAGE="sporttracker-pdf-test:$TEST_RUN_ID"
 export TEST_RUN_ID TEST_COMPOSE_PROJECT TEST_DATABASE_NAME TEST_DATABASE_USERNAME TEST_DATABASE_PASSWORD TEST_DATA_DIRECTORY
+export TEST_PDF_IMAGE
 COMPOSE=(docker compose -p "$TEST_COMPOSE_PROJECT" -f "$TEST_COMPOSE_FILE")
 RESULT=FAIL
 STEPS=()
@@ -156,6 +158,7 @@ run_tests() {
   run_step 'Frontend unit tests' npm --prefix "$ROOT_DIR/frontend" run test:unit || return $?
   run_step 'Frontend production build' npm --prefix "$ROOT_DIR/frontend" run build || return $?
   run_step 'Playwright Chromium installation' npm --prefix "$ROOT_DIR/frontend" exec playwright -- install chromium || return $?
+  run_step 'Build production image for sandboxed PDF test' docker build -t "$TEST_PDF_IMAGE" "$ROOT_DIR" || return $?
   run_step 'Playwright E2E suite' run_playwright_tests || return $?
 }
 
@@ -214,6 +217,20 @@ cleanup_owned_resources() {
 finish() {
   local status=$?
   trap - EXIT
+  for container in "$TEST_COMPOSE_PROJECT-app" "$TEST_COMPOSE_PROJECT-renderer"; do
+    if owner=$(docker inspect --type container --format '{{index .Config.Labels "local.sporttracker.test-run"}}' "$container" 2>/dev/null); then
+      if [[ "$owner" == "$TEST_RUN_ID" ]]; then
+        docker rm -f "$container" >/dev/null || { status=1; RESULT=FAIL; }
+      else
+        echo 'Refusing to remove a container not owned by this test run' >&2
+        status=1
+        RESULT=FAIL
+      fi
+    fi
+  done
+  if docker image inspect "$TEST_PDF_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$TEST_PDF_IMAGE" >/dev/null || { status=1; RESULT=FAIL; }
+  fi
   if [[ "$RESULT" == FAIL && "$KEEP_ON_FAILURE" == true ]]; then
     echo "Keeping this run's isolated resources for debugging: $TEST_COMPOSE_PROJECT"
   else

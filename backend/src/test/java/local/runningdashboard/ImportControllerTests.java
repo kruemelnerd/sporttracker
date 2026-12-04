@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -131,6 +132,14 @@ class ImportControllerTests {
     void unknownActivityDetailReturnsNotFound() throws Exception {
         mockMvc.perform(get("/api/activities/999999999"))
                 .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/activities/999999999/pdf").header("X-Pacebase-PDF", "1"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/activities/999999999/pdf").header("X-Pacebase-PDF", "1").param("timeZone", "invalid"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/activities/999999999/pdf").header("X-Pacebase-PDF", "1").header("Sec-Fetch-Site", "cross-site"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/activities/999999999/pdf").header("Origin", "https://other.invalid"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

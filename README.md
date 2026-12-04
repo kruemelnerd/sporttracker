@@ -305,15 +305,32 @@ Das Dependency Dashboard ist ein GitHub-Issue und zeigt ausstehende, begrenzte o
 
 Für ein manuelles Update auf dem Proxmox-LXC ausschließlich den [Produktionsupdate-Ablauf mit Pflicht-Backup](#manuelles-produktionsupdate-mit-pflicht-backup) verwenden.
 
+## PDF- und PNG-Export
+
+In der Aktivitätsansicht erstellt der Server das PDF beim Download. PNG wird weiterhin im Browser erstellt; mehrseitige PNGs kommen als ZIP. Die Dateien heißen beispielsweise `training_2026-12-04_10km.pdf` oder `training_2026-12-04_10km.png`. Das Datum folgt der lokalen Zeitzone des Browsers, die Distanz wird auf ganze Kilometer abgerundet. Karte und GPS-Koordinaten fehlen in beiden Formaten.
+
+Für den PDF-Export mit `./dev.sh` einmalig die Headless-Shell und ihre Systembibliotheken installieren. Nach Änderungen an der Berichtsansicht den Frontend-Build erneut erstellen:
+
+```bash
+cd frontend
+npm ci
+npx playwright install --with-deps --only-shell chromium
+npm run build
+cd ..
+./dev.sh
+```
+
+Chromium muss unter einem Nicht-Root-Benutzer mit funktionierender Sandbox laufen. Auf Linux muss die lokale Sicherheitsrichtlinie den Browser-User-Namespace zulassen. Falls nötig, kann ein lokal zugelassener Chromium-Pfad über `PDF_CHROMIUM_EXECUTABLE` gesetzt werden. Details zu Containerbetrieb, Limits und Messungen stehen in [Containerbetrieb](docs/containerization.md#pdf-export).
+
 ## Tests
 
 ```bash
 ./scripts/test-all.sh
 ```
 
-Das Skript führt Backend-, Frontend- und Playwright-Tests sequenziell gegen eine pro Lauf neu angelegte PostgreSQL-Datenbank, ein eigenes Compose-Projekt und dynamische Loopback-Ports aus. Eigene temporäre Ressourcen werden anschließend geprüft und entfernt. Mit `./scripts/test-all.sh --keep-on-failure` bleiben Ressourcen eines fehlgeschlagenen Laufs zur Fehlersuche erhalten.
+Das Skript führt Backend-, Frontend- und Playwright-Tests sequenziell gegen eine pro Lauf neu angelegte PostgreSQL-Datenbank, ein eigenes Compose-Projekt und dynamische Loopback-Ports aus. Es baut das Anwendungsimage für Playwright und benötigt `pdftotext` aus `poppler-utils` für die Inhaltsprüfung des PDFs. Eigene temporäre Ressourcen werden anschließend geprüft und entfernt. Mit `./scripts/test-all.sh --keep-on-failure` bleiben Datenbank und Testdaten eines fehlgeschlagenen Laufs zur Fehlersuche erhalten.
 
-Der Playwright-Smoke kann separat innerhalb einer explizit bereitgestellten isolierten `TEST_*`-Umgebung über `frontend/scripts/phase1-smoke.sh` ausgeführt werden. Er startet keine Datenbank selbst.
+Der Playwright-Smoke kann separat innerhalb einer explizit bereitgestellten isolierten `TEST_*`-Umgebung über `frontend/scripts/phase1-smoke.sh` ausgeführt werden. Er startet keine Datenbank selbst. Vorab im Repository-Stamm `export TEST_PDF_IMAGE="sporttracker-pdf-test:$TEST_RUN_ID"` setzen und `docker build -t "$TEST_PDF_IMAGE" .` ausführen.
 
 Die Summary zeigt den dekodierten Lauf als `running` mit Status `decoded`, UTC-Startzeit, Distanz sowie positiven Record-/Lap-Zählungen. Upload, Persistenz, Dashboard, Karten, Charts und Analytics sind in dieser Phase nicht enthalten.
 

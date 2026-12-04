@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { resolve } from 'node:path'
 import { unzipSync } from 'fflate'
 import type { ActivityDetail } from '../../src/api'
 
@@ -12,8 +15,8 @@ const longitude = 11.987654321
 const lapCount = 84
 const detail: ActivityDetail = {
   activity: {
-    id: 947, sport: 'running', subSport: 'trail_running', startTime: '2026-10-12T10:00:00Z',
-    distanceMeters: lapCount * 250, elapsedSeconds: lapCount * 80, averageHeartRate: 148, ascentMeters: 420,
+    id: 947, sport: 'running', subSport: 'trail_running', startTime: '2026-10-11T22:30:00Z',
+    distanceMeters: lapCount * 250 + 999, elapsedSeconds: lapCount * 80, averageHeartRate: 148, ascentMeters: 420,
   },
   movingSeconds: lapCount * 78, averageSpeedMetersPerSecond: 3.2,
   maximumHeartRate: 178, averageCadence: 82, calories: 900,
@@ -63,7 +66,7 @@ async function openActivity(page: Page) {
   await expect(page.getByRole('img', { name: 'Laufleistung-Diagramm' })).toBeAttached()
 }
 
-test('downloads every row and chart, including while zoomed, without route data', async ({ page }, testInfo) => {
+test('downloads every PNG row and chart, including while zoomed, without route data', async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await openActivity(page)
@@ -151,24 +154,16 @@ test('downloads every row and chart, including while zoomed, without route data'
     expect(exported.every((item) => item.fits && item.onlyChartImages)).toBe(true)
   }
 
-  const pdf = await download('PDF')
-  expect(pdf.name).toBe('training.pdf')
-  const pdfPages = captures.splice(0)
-  assertPages(pdfPages)
-  expect(pdf.bytes.subarray(0, 5).toString()).toBe('%PDF-')
-  expect(pdf.bytes.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(pdfPages.length)
-  expect(pdf.bytes.toString('latin1').match(/\/Subtype \/Image\b/g)).toHaveLength(pdfPages.length)
-  expect(pdf.bytes.toString('latin1')).not.toContain(String(longitude))
+  const png = await download('PNG')
+  expect(png.name).toBe('training_2026-10-12_21km-png.zip')
+  assertPages(captures)
   await expect(page.getByTestId('workout-intervals').locator('tbody tr').first()).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Gesamtes Training anzeigen' }).click()
 
-  const png = await download('PNG')
-  expect(png.name).toBe('training-png.zip')
-  expect(captures).toEqual(pdfPages)
   const images = Object.entries(unzipSync(png.bytes))
-  expect(images).toHaveLength(pdfPages.length)
+  expect(images).toHaveLength(captures.length)
   for (const [index, [filename, bytes]] of images.entries()) {
-    expect(filename).toBe(`training-${String(index + 1).padStart(2, '0')}.png`)
+    expect(filename).toBe(`training_2026-10-12_21km-${String(index + 1).padStart(2, '0')}.png`)
     const image = Buffer.from(bytes)
     expect(image.subarray(1, 4).toString()).toBe('PNG')
     expect(image.readUInt32BE(16)).toBe(1985)
@@ -190,11 +185,106 @@ test('shows a retryable error when the browser cannot encode the export', async 
     }
   })
   await page.getByText('Herunterladen', { exact: true }).click()
-  await page.getByRole('button', { name: 'Als PDF herunterladen' }).click()
+  await page.getByRole('button', { name: 'Als PNG herunterladen' }).click()
   await expect(page.getByRole('alert')).toContainText('Der Export konnte nicht erstellt werden')
   await expect(page.locator('.visual-export-host')).toHaveCount(0)
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Als PDF herunterladen' }).click()
-  expect((await download).suggestedFilename()).toBe('training.pdf')
+  await page.getByRole('button', { name: 'Als PNG herunterladen' }).click()
+  expect((await download).suggestedFilename()).toBe('training_2026-10-12_21km-png.zip')
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('downloads the server PDF and retries after a server error', async ({ page }) => {
+  await openActivity(page)
+  const pdf = Buffer.from('%PDF-1.4\n')
+  let requests = 0
+  await page.route('**/api/activities/947/pdf?*', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().headers()['x-pacebase-pdf']).toBe('1')
+    expect(new URL(route.request().url()).searchParams.get('timeZone')).toBe('Europe/Berlin')
+    return route.fulfill(++requests === 1 ? { status: 503 } : {
+      contentType: 'application/pdf', body: pdf, headers: {
+        'Content-Disposition': 'attachment; filename="training_2026-10-12_21km.pdf"',
+      },
+    })
+  })
+  await page.getByText('Herunterladen', { exact: true }).click()
+  const button = page.getByRole('button', { name: 'Als PDF herunterladen' })
+  await button.click()
+  await expect(page.getByRole('alert')).toContainText('Der Export konnte nicht erstellt werden')
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(file.suggestedFilename()).toBe('training_2026-10-12_21km.pdf')
+  expect(await readFile(await file.path())).toEqual(pdf)
+})
+
+test('downloads a PDF for a legacy FIT import without writing repaired altitude', async ({ request }, testInfo) => {
+  const fixture = resolve(import.meta.dirname, '../../../backend/src/test/resources/fit/synthetic-running.fit')
+  const imported = await request.post('/api/imports', { multipart: {
+    files: { name: 'synthetic-running.fit', mimeType: 'application/octet-stream', buffer: await readFile(fixture) },
+  } })
+  expect(imported.ok()).toBe(true)
+  const { activityId } = (await imported.json()).outcomes[0]
+  expect(Number.isSafeInteger(activityId) && activityId > 0).toBe(true)
+  const { TEST_COMPOSE_PROJECT: project, TEST_DATABASE_NAME: db, TEST_RUN_ID: run } = process.env
+  const repo = resolve(import.meta.dirname, '../../..')
+  const psql = (sql: string) => promisify(execFile)('docker', [
+    'compose', '-p', project!, '-f', `${repo}/compose.test.yaml`, 'exec', '-T', 'db',
+    'psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', db!, '-d', db!, '-c', sql,
+  ])
+  await psql(`DO $$ BEGIN
+    IF current_database() <> '${db}' OR current_user <> '${db}' OR
+      (SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database())
+        IS DISTINCT FROM 'sporttracker-test:${run}:${project}' THEN
+      RAISE EXCEPTION 'Unexpected PDF test database';
+    END IF;
+    UPDATE activity_record SET altitude_meters = NULL WHERE activity_id = ${activityId};
+  END $$;`)
+  const pdf = await request.post(`/api/activities/${activityId}/pdf?timeZone=Europe%2FBerlin`, {
+    headers: { 'X-Pacebase-PDF': '1' },
+  })
+  expect(pdf.ok()).toBe(true)
+  expect(pdf.headers()).toMatchObject({
+    'content-type': 'application/pdf', 'cache-control': 'no-store',
+    'content-disposition': 'attachment; filename="training_2024-01-01_5km.pdf"',
+  })
+  const body = await pdf.body()
+  expect(body.subarray(0, 5).toString()).toBe('%PDF-')
+  await mkdir(testInfo.outputDir, { recursive: true })
+  const output = testInfo.outputPath('fit-report.pdf')
+  await writeFile(output, body)
+  const { stdout } = await promisify(execFile)('pdftotext', ['-layout', output, '-'])
+  expect(stdout).toMatch(/Minimum \(aus Records\)\s+10 m/)
+  const altitude = await psql(`SELECT count(altitude_meters) FROM activity_record WHERE activity_id = ${activityId}`)
+  expect(altitude.stdout.trim()).toBe('0')
+})
+
+test('prints the full report in sandboxed Chromium without a network', async ({}, testInfo) => {
+  const image = process.env.TEST_PDF_IMAGE
+  expect(image, 'Run via scripts/test-all.sh').toBeTruthy()
+  const repo = resolve(import.meta.dirname, '../../..')
+  const output = testInfo.outputPath('server-report.pdf')
+  const args = ['run', '--rm', '-i', '--init', `--name=${process.env.TEST_COMPOSE_PROJECT}-renderer`,
+    `--label=local.sporttracker.test-run=${process.env.TEST_RUN_ID}`, '--network=none', '--read-only', '--cap-drop=ALL',
+    '--security-opt=no-new-privileges', `--security-opt=seccomp=${repo}/docker/chromium-seccomp.json`,
+    '--tmpfs=/tmp:rw,noexec,nosuid,size=64m,mode=1777', '--memory=512m', '--pids-limit=128',
+    '-e', 'HOME=/tmp', '--entrypoint=node', image!, '/app/pdf/render-pdf.mjs', 'Europe/Berlin']
+  const renderer = promisify(execFile)('docker', args, { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 25_000 })
+  renderer.child.stdin!.end(JSON.stringify(detail))
+  const { stdout: bytes } = await renderer
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
+  await testInfo.attach('Server PDF', { body: bytes, contentType: 'application/pdf' })
+  await mkdir(testInfo.outputDir, { recursive: true })
+  await writeFile(output, bytes)
+  const { stdout } = await promisify(execFile)('pdftotext', ['-layout', output, '-'])
+  for (const label of [name, phase, 'Trainingsanalyse', 'Alle Statistiken', 'Trainingsverlauf', 'Workout-Intervalle',
+    'Workout-Ziele', 'Nicht ausgeführtes Ziel', 'Timer-Pausen', '00:01:39', 'Runden', '01:52:00']) {
+    expect(stdout).toContain(label)
+  }
+  for (const excluded of ['Laufstrecke', String(latitude), String(longitude), 'OpenStreetMap', 'Für ChatGPT kopieren']) {
+    expect(stdout).not.toContain(excluded)
+  }
+  expect(bytes.toString('latin1').match(/\/Subtype \/Image\b/g)?.length).toBeGreaterThanOrEqual(11)
+  const pages = stdout.trim().split('\f')
+  expect(pages.length).toBeGreaterThan(4)
+  pages.forEach((text, index) => expect(text).toContain(`${index + 1} / ${pages.length}`))
 })
