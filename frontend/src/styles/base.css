@@ -23,6 +23,12 @@ textarea {
   font: inherit;
 }
 
+button, input, select, textarea { color: var(--color-text); }
+select, input:not([type="checkbox"]):not([type="radio"]), textarea {
+  background-color: var(--color-surface);
+  border-color: var(--color-border);
+}
+
 a {
   color: var(--color-accent-strong);
 }
@@ -41,7 +47,7 @@ a {
   padding: 0.75rem 1rem;
   transform: translateY(-150%);
   color: white;
-  background: var(--color-ink);
+  background: var(--color-header);
   border-radius: var(--radius-control);
 }
 
@@ -57,7 +63,7 @@ a {
   min-height: 4rem;
   padding: 0.5rem max(1rem, calc((100% - var(--content-width)) / 2));
   color: white;
-  background: var(--color-ink);
+  background: var(--color-header);
 }
 
 .brand {
@@ -86,7 +92,7 @@ a {
 .primary-navigation a:hover,
 .primary-navigation a[aria-current="page"] {
   color: white;
-  background: #24415f;
+  background: var(--color-header-active);
 }
 
 .primary-navigation a[aria-current="page"]::after {
@@ -104,6 +110,15 @@ a {
   padding: 0.5rem 0.75rem;
   color: white;
   background: transparent;
+  border: 1px solid #7890a7;
+  border-radius: var(--radius-control);
+}
+
+.theme-control select {
+  min-height: 44px;
+  padding: .5rem .65rem;
+  color: white;
+  background: var(--color-header);
   border: 1px solid #7890a7;
   border-radius: var(--radius-control);
 }
@@ -157,6 +172,8 @@ a {
   .primary-navigation a {
     flex: 1;
   }
+
+  .theme-control { margin-left: auto; }
 
   .app-main {
     padding-top: 1rem;

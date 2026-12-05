@@ -155,11 +155,13 @@ import { createWorkoutIntervals, formatWorkoutDuration, formatWorkoutTarget, nor
 import ActivityStatistics from '../components/ActivityStatistics.vue'
 import MetricCard from '../components/MetricCard.vue'
 import TrainingSummaryExport from '../components/TrainingSummaryExport.vue'
+import { useTheme } from '../theme'
 import type { VisualExportFormat } from '../visualExport'
 
 echartsUse([LineChart, DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TitleComponent, TooltipComponent, CanvasRenderer])
 
 const props = defineProps<{ pdfDetail?: ActivityDetail; pdfSort?: WorkoutSort; pdfDirection?: WorkoutDirection }>()
+const { resolvedTheme } = useTheme()
 const currentRoute = props.pdfDetail ? null : useRoute()
 const detail = ref<ActivityDetail | null>(null)
 const loading = ref(true)
@@ -324,6 +326,19 @@ const meters = (value: number | null) => value === null ? '–' : `${Math.round(
 const bpm = (value: number | null) => value === null ? '–' : `${value} bpm`
 const garminValue = (value: number) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(value)
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(value))
+
+function updateChartTheme() {
+  const styles = getComputedStyle(document.documentElement)
+  const label = styles.getPropertyValue('--color-chart-label').trim()
+  const grid = styles.getPropertyValue('--color-chart-grid').trim()
+  chartInstances.forEach((chart) => chart.setOption({
+    textStyle: { color: label },
+    title: { textStyle: { color: label } },
+    xAxis: { axisLabel: { color: label }, splitLine: { lineStyle: { color: grid } } },
+    yAxis: { axisLabel: { color: label }, splitLine: { lineStyle: { color: grid } } },
+    tooltip: { backgroundColor: styles.getPropertyValue('--color-surface').trim(), borderColor: styles.getPropertyValue('--color-border').trim(), textStyle: { color: styles.getPropertyValue('--color-text').trim() } },
+  }))
+}
 const elapsedClock = (seconds: number) => formatDuration(Math.max(0, seconds))
 
 async function downloadActivity(format: VisualExportFormat) {
@@ -444,10 +459,14 @@ function makeChart(
   const maximumTarget = targetValues.reduce((max, value) => Math.max(max, value), -Infinity)
   try {
     chart.setOption({
+      textStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-label').trim() || '#52657b' },
       animation: false,
-      title: { text: name, left: 12, top: 8, textStyle: { fontSize: 15 } },
+      title: { text: name, left: 12, top: 8, textStyle: { fontSize: 15, color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-label').trim() || '#52657b' } },
       grid: forExport ? { left: 72, right: 145, top: 48, bottom: 52 } : { left: 58, right: 20, top: 42, bottom: 32 },
       tooltip: forExport ? undefined : {
+        backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--color-surface').trim(),
+        borderColor: getComputedStyle(document.documentElement).getPropertyValue('--color-border').trim(),
+        textStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-text').trim() },
         trigger: 'axis', axisPointer: { type: 'cross' },
         formatter: (items: Array<{ data: [number, number | null] }>) => {
           const [x, y] = items[0].data
@@ -476,13 +495,15 @@ function makeChart(
       xAxis: {
         type: 'value', name: charts.value.axisName,
         ...(forExport ? { nameLocation: 'middle', nameGap: 31 } : {}),
-        axisLabel: { formatter: (value: number) => coordinate === 'distance' ? (value / 1000).toFixed(1) : elapsedClock(value) },
+        axisLabel: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-label').trim() || '#52657b', formatter: (value: number) => coordinate === 'distance' ? (value / 1000).toFixed(1) : elapsedClock(value) },
+        splitLine: { lineStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-grid').trim() || '#dde5ed' } },
       },
       yAxis: {
         type: 'value', name: unit, inverse, scale: true,
         ...(forExport ? { nameLocation: 'middle', nameGap: 52 } : {}),
-        axisLabel: { formatter: (value: number) => unit === 'min/km'
+        axisLabel: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-label').trim() || '#52657b', formatter: (value: number) => unit === 'min/km'
           ? (forExport ? paceAxis(value).replace(' min/km', '') : paceAxis(value)) : value },
+        splitLine: { lineStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--color-chart-grid').trim() || '#dde5ed' } },
         ...(targetValues.length ? {
           min: ({ min, max }: { min: number; max: number }) =>
             Math.min(min, minimumTarget) - Math.max(1, (Math.max(max, maximumTarget) - Math.min(min, minimumTarget)) * .05),
@@ -559,6 +580,7 @@ onMounted(async () => {
   }
 })
 if (currentRoute) watch(() => currentRoute.params.id, (id) => id && loadActivity(String(id)))
+watch(resolvedTheme, updateChartTheme)
 onUnmounted(() => { requestId++; disposeVisuals() })
 </script>
 
@@ -592,8 +614,8 @@ onUnmounted(() => { requestId++; disposeVisuals() })
 .sort-controls select { min-height: 2.75rem; max-width: 100%; padding: .5rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); }
 .reset-zoom { min-height: 2.75rem; margin-top: 1rem; padding: .5rem .75rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); cursor: pointer; }
 tbody tr { cursor: pointer; }
-tbody tr:hover, tbody tr:focus-visible { background: var(--color-surface-muted, #f3f4f6); outline: 2px solid var(--color-primary, #2563eb); outline-offset: -2px; }
-tbody tr.selected { background: rgba(37, 99, 235, .1); }
+tbody tr:hover, tbody tr:focus-visible { background: var(--color-info-subtle); outline: 2px solid var(--color-info); outline-offset: -2px; }
+tbody tr.selected { background: var(--color-row-selected); }
 .muted { color: var(--color-muted); }
 .table-wrap { max-width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

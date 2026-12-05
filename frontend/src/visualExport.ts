@@ -79,7 +79,7 @@ function chartImage(host: HTMLElement, create: (target: HTMLElement) => ECharts)
     const image = element('img')
     image.width = 714
     image.height = 270
-    image.src = chart.getDataURL({ type: 'png', pixelRatio, backgroundColor: '#ffffff' })
+    image.src = chart.getDataURL({ type: 'png', pixelRatio, backgroundColor: host.dataset.theme === 'dark' ? '#222b36' : '#ffffff' })
     if (!image.src.startsWith('data:image/png;base64,')) throw new Error('Chart could not be rendered')
     return image
   } finally {
@@ -262,6 +262,7 @@ export function createExportPages(
 ) {
   const host = element('div')
   host.className = 'visual-export-host'
+  host.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
   document.body.append(host)
   try {
     const pages = paginate(host, exportSections(source, host, charts, trainingDetails), maxPages)
@@ -287,7 +288,7 @@ export async function downloadPng(
     for (const page of pages) {
       if (!isCurrent()) return
       await withExportDeadline(Promise.all(Array.from(page.querySelectorAll('img'), (image) => image.decode())))
-      const canvas = await withExportDeadline(toCanvas(page, { width, height, pixelRatio, skipFonts: true, backgroundColor: '#ffffff' }))
+      const canvas = await withExportDeadline(toCanvas(page, { width, height, pixelRatio, skipFonts: true, backgroundColor: host.dataset.theme === 'dark' ? '#222b36' : '#ffffff' }))
       try {
         const blob = await withExportDeadline(new Promise<Blob>((resolve, reject) => canvas.toBlob(
           (image) => image ? resolve(image) : reject(new Error('Page could not be encoded')), 'image/png',

@@ -56,6 +56,7 @@ type CapturedPage = {
   rows: { title: string; values: string[] }[]
   fits: boolean
   onlyChartImages: boolean
+  theme: string
 }
 
 async function openActivity(page: Page) {
@@ -70,6 +71,7 @@ test('downloads every PNG row and chart, including while zoomed, without route d
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await openActivity(page)
+  await page.getByRole('combobox', { name: 'Darstellung' }).selectOption('dark')
   await expect(page.getByTestId('activity-statistics')).not.toHaveAttribute('open', '')
   await expect(page.getByLabel('Karte mit GPS-Track')).toBeVisible()
   await page.getByTestId('workout-intervals').locator('tbody tr').first().click()
@@ -110,6 +112,7 @@ test('downloads every PNG row and chart, including while zoomed, without route d
           }),
           onlyChartImages: images.every((image) => image.src.startsWith('data:image/png;base64,')) &&
             !body.querySelector('a, iframe, .leaflet-container, [data-interval-id]'),
+          theme: body.parentElement?.parentElement?.getAttribute('data-theme') ?? '',
           rows: Array.from(body.querySelectorAll('tbody tr'), (row) => ({
             title: row.closest('section')?.querySelector('h3')?.textContent ?? '',
             values: Array.from(row.querySelectorAll('td'), (cell) => cell.textContent ?? ''),
@@ -152,6 +155,7 @@ test('downloads every PNG row and chart, including while zoomed, without route d
       expect(allText).not.toContain(excluded)
     }
     expect(exported.every((item) => item.fits && item.onlyChartImages)).toBe(true)
+    expect(exported.every((item) => item.theme === 'dark')).toBe(true)
   }
 
   const png = await download('PNG')
