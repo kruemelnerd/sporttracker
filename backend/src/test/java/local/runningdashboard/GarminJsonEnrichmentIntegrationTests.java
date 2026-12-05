@@ -42,6 +42,8 @@ class GarminJsonEnrichmentIntegrationTests {
     private static final byte[] FIT = fixture();
     private static final String HASH = hash(FIT);
     private static final AtomicInteger DETAIL_REQUESTS = new AtomicInteger();
+    private static final AtomicInteger FEEL = new AtomicInteger(75);
+    private static final AtomicInteger RPE = new AtomicInteger(20);
     private static HttpServer garmin;
     private static byte[] archive;
 
@@ -66,8 +68,9 @@ class GarminJsonEnrichmentIntegrationTests {
                 DETAIL_REQUESTS.incrementAndGet();
                 respond(exchange, 200, """
                         {"activityName":"Morning run","summaryDTO":{"trainingEffect":3.7,"anaerobicTrainingEffect":0,"activityTrainingLoad":191.5,"averageSpeed":2.5,
-                        "distance":999999,"movingDuration":1,"averageRunCadence":1}}
-                        """);
+                         "distance":999999,"movingDuration":1,"averageRunCadence":1,
+                         "directWorkoutFeel":%d,"directWorkoutRpe":%d}}
+                        """.formatted(FEEL.get(), RPE.get()));
             });
             garmin.start();
         } catch (Exception failure) {
@@ -81,6 +84,7 @@ class GarminJsonEnrichmentIntegrationTests {
     }
 
     @Autowired private GarminSyncService sync;
+    @Autowired private ImportService imports;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mvc;
     @MockitoBean private GarminSyncTriggers automaticSync;
@@ -91,6 +95,8 @@ class GarminJsonEnrichmentIntegrationTests {
         jdbc.update("DELETE FROM activity WHERE id IN (SELECT activity_id FROM import_file WHERE sha256 = ?)", HASH);
         jdbc.update("DELETE FROM garmin_sync_state");
         DETAIL_REQUESTS.set(0);
+        FEEL.set(75);
+        RPE.set(20);
     }
 
     @AfterEach void cleanOnlyThisSyntheticActivity() {
@@ -108,6 +114,8 @@ class GarminJsonEnrichmentIntegrationTests {
         assertEquals(3.7, jdbc.queryForObject("SELECT garmin_training_effect FROM activity WHERE id = ?", Double.class, activityId));
         assertEquals(0.0, jdbc.queryForObject("SELECT garmin_anaerobic_training_effect FROM activity WHERE id = ?", Double.class, activityId));
         assertEquals(191.5, jdbc.queryForObject("SELECT garmin_activity_training_load FROM activity WHERE id = ?", Double.class, activityId));
+        assertEquals(75, jdbc.queryForObject("SELECT garmin_workout_feel FROM activity WHERE id = ?", Integer.class, activityId));
+        assertEquals(2, jdbc.queryForObject("SELECT garmin_perceived_effort FROM activity WHERE id = ?", Integer.class, activityId));
         assertTrue(jdbc.queryForObject("SELECT distance_meters < 999999 AND moving_seconds > 1 FROM activity WHERE id = ?", Boolean.class, activityId));
         assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT garmin_enrichment_complete FROM activity WHERE id = ?", Boolean.class, activityId));
 
@@ -116,9 +124,42 @@ class GarminJsonEnrichmentIntegrationTests {
                  .andExpect(jsonPath("$.garminTrainingMetrics.aerobicTrainingEffect").value(3.7))
                  .andExpect(jsonPath("$.garminTrainingMetrics.anaerobicTrainingEffect").value(0.0))
                  .andExpect(jsonPath("$.garminTrainingMetrics.trainingLoad").value(191.5))
+                 .andExpect(jsonPath("$.selfAssessment.feel").value(75))
+                 .andExpect(jsonPath("$.selfAssessment.perceivedEffort").value(2))
                  .andExpect(jsonPath("$.garminActivityMetrics.activityName").value("Morning run"))
                  .andExpect(jsonPath("$.garminActivityMetrics.averageSpeedMetersPerSecond").value(2.5))
-                .andExpect(jsonPath("$.activity.distanceMeters").value(jdbc.queryForObject("SELECT distance_meters FROM activity WHERE id = ?", Double.class, activityId)));
+                 .andExpect(jsonPath("$.activity.distanceMeters").value(jdbc.queryForObject("SELECT distance_meters FROM activity WHERE id = ?", Double.class, activityId)));
+        mvc.perform(get("/api/activities").param("from", "2000-01-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].garminWorkoutFeel").value(75))
+                .andExpect(jsonPath("$[0].garminPerceivedEffort").value(2));
+    }
+
+    @Test
+    void resynchronizationUpdatesChangedSelfAssessmentWithoutCreatingDuplicateActivity() {
+        var first = sync.synchronize();
+        Long activityId = jdbc.queryForObject("SELECT activity_id FROM import_file WHERE sha256 = ?", Long.class, HASH);
+        FEEL.set(100);
+        RPE.set(40);
+
+        var second = sync.synchronize();
+
+        assertEquals(1, first.imported());
+        assertEquals(1, second.alreadyPresent());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM activity WHERE id = ?", Integer.class, activityId));
+        assertEquals(100, jdbc.queryForObject("SELECT garmin_workout_feel FROM activity WHERE id = ?", Integer.class, activityId));
+        assertEquals(4, jdbc.queryForObject("SELECT garmin_perceived_effort FROM activity WHERE id = ?", Integer.class, activityId));
+    }
+
+    @Test
+    void missingSelfAssessmentValuesDoNotErasePreviouslyStoredRatings() {
+        sync.synchronize();
+        Long activityId = jdbc.queryForObject("SELECT activity_id FROM import_file WHERE sha256 = ?", Long.class, HASH);
+
+        imports.saveGarminTrainingMetrics(activityId, new GarminPersonalApiClient.TrainingMetrics(null, null, null));
+
+        assertEquals(75, jdbc.queryForObject("SELECT garmin_workout_feel FROM activity WHERE id = ?", Integer.class, activityId));
+        assertEquals(2, jdbc.queryForObject("SELECT garmin_perceived_effort FROM activity WHERE id = ?", Integer.class, activityId));
     }
 
     private static byte[] fixture() {

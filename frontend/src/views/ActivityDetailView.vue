@@ -37,6 +37,14 @@
         </dl>
       </section>
 
+      <section v-if="selfAssessmentPresent" class="detail-panel" aria-labelledby="self-assessment-heading" data-testid="self-assessment">
+        <h2 id="self-assessment-heading">Selbsteinschätzung</h2>
+        <dl class="metrics training-metrics">
+          <MetricCard v-if="detail.selfAssessment?.feel != null" label="Gefühl" :value="`${feelIcon(detail.selfAssessment.feel)} ${feelLabel(detail.selfAssessment.feel)}`" />
+          <MetricCard v-if="detail.selfAssessment?.perceivedEffort != null" label="Empfundene Anstrengung" :value="`${detail.selfAssessment.perceivedEffort}/10 – ${effortLabel(detail.selfAssessment.perceivedEffort)}`" />
+        </dl>
+      </section>
+
       <section v-if="!pdfDetail" class="detail-panel" aria-labelledby="map-heading">
         <h2 id="map-heading">Laufstrecke</h2>
         <div v-if="routeVisible" ref="mapElement" class="map" aria-label="Karte mit GPS-Track"></div>
@@ -150,7 +158,7 @@ import { LineChart } from 'echarts/charts'
 import { DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TitleComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { getActivity, type ActivityDetail } from '../api'
-import { activityAscentMeters, activityPaceSpeed, chartSeries, displayCadence, formatDuration, formatPace, lapPaceSecondsPerKm, lapRows, paceAxis, recordStatistics } from '../activityDetail'
+import { activityAscentMeters, activityPaceSpeed, chartSeries, displayCadence, formatDuration, formatPace, garminEffortLabel, garminFeelIcon, garminFeelLabel, lapPaceSecondsPerKm, lapRows, paceAxis, recordStatistics } from '../activityDetail'
 import { createWorkoutIntervals, formatWorkoutDuration, formatWorkoutTarget, normalizeWorkoutTarget, sortWorkoutIntervals, workoutLegend as getWorkoutLegend, workoutPhaseAreas, workoutTargetMarks, workoutTooltipLabel, workoutZoomExtent, type WorkoutDirection, type WorkoutMetric, type WorkoutSort } from '../workoutIntervals'
 import ActivityStatistics from '../components/ActivityStatistics.vue'
 import MetricCard from '../components/MetricCard.vue'
@@ -227,6 +235,10 @@ const paceForRun = computed(() => {
   return formatPace(paceSpeed.value.averagePaceSecondsPerKm)
 })
 const garminMetricsPresent = computed(() => Object.values(detail.value?.garminTrainingMetrics ?? {}).some((value) => value !== null))
+const selfAssessmentPresent = computed(() => detail.value?.selfAssessment?.feel != null || detail.value?.selfAssessment?.perceivedEffort != null)
+const feelLabel = garminFeelLabel
+const feelIcon = garminFeelIcon
+const effortLabel = garminEffortLabel
 const hasValues = (series: [number, number | null][]) => series.some(([, value]) => value !== null)
 const chartReferences = computed(() => {
   const current = detail.value

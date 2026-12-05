@@ -338,6 +338,27 @@ describe('training summary export', () => {
     expect(json + yaml).not.toMatch(/NaN|Infinity/)
   })
 
+  it('includes Garmin self assessment labels and scores in JSON and YAML exports', () => {
+    const summary = createTrainingSummary({
+      ...trainingDetail,
+      selfAssessment: { feel: 100, perceivedEffort: 2 },
+    })
+    const json = serializeTrainingSummaryJson(summary)
+    const yaml = serializeTrainingSummaryYaml(summary)
+
+    expect(summary.self_assessment).toEqual({
+      feel: { score: 100, label: 'Stark' },
+      perceived_effort: { value: 2, label: 'Leicht' },
+    })
+    expect(JSON.parse(json).self_assessment).toEqual(summary.self_assessment)
+    expect(yaml).toContain('self_assessment:')
+    expect(yaml).toContain('label: "Leicht"')
+  })
+
+  it('omits absent self-assessment values instead of adding defaults', () => {
+    expect(createTrainingSummary(trainingDetail)).not.toHaveProperty('self_assessment')
+  })
+
   it('omits non-finite Garmin values instead of emitting invalid JSON or YAML numbers', () => {
     const summary = createTrainingSummary({ ...trainingDetail, garminTrainingMetrics: { aerobicTrainingEffect: Number.NaN, anaerobicTrainingEffect: null, trainingLoad: Number.POSITIVE_INFINITY } })
     expect(summary).not.toHaveProperty('garmin')

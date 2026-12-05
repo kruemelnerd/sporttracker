@@ -42,6 +42,8 @@ export type Activity = {
   distanceMeters: number | null
   averageHeartRate: number | null
   ascentMeters: number | null
+  garminWorkoutFeel?: number | null
+  garminPerceivedEffort?: number | null
 }
 
 export type ActivityRecord = {
@@ -109,6 +111,7 @@ export type ActivityDetail = {
   calories: number | null
   garminTrainingMetrics: GarminTrainingMetrics
   garminActivityMetrics: GarminActivityMetrics
+  selfAssessment?: GarminSelfAssessment
   records: ActivityRecord[]
   laps: Lap[]
   workoutSteps?: WorkoutStep[]
@@ -124,6 +127,11 @@ export type GarminTrainingMetrics = {
 export type GarminActivityMetrics = {
   activityName: string | null
   averageSpeedMetersPerSecond: number | null
+}
+
+export type GarminSelfAssessment = {
+  feel: number | null
+  perceivedEffort: number | null
 }
 
 export type ImportOutcome = {

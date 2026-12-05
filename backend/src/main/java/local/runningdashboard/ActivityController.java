@@ -88,9 +88,8 @@ public class ActivityController {
 
     @EventListener
     void activityPdfChanged(ActivityPdfChanged event) {
-        if (event.deleted()) {
-            pdfCache.invalidate(event.activityId());
-        } else {
+        pdfCache.invalidate(event.activityId());
+        if (!event.deleted()) {
             pdfCache.prewarm(event.activityId(), () -> pdfRenderer.render(
                     () -> pdfRead.execute(status -> loadActivity(event.activityId(), true)),
                     displayZone, "execution", "asc"));
@@ -100,11 +99,12 @@ public class ActivityController {
     @GetMapping("/api/activities")
     List<ActivitySummary> activities(@RequestParam Instant from) {
         return jdbc.query(
-                "SELECT id, sport, sub_sport, start_time, elapsed_seconds, distance_meters, average_heart_rate, ascent_meters FROM activity WHERE sport = 'running' AND start_time >= ? AND start_time <= CURRENT_TIMESTAMP ORDER BY start_time DESC",
+                "SELECT id, sport, sub_sport, start_time, elapsed_seconds, distance_meters, average_heart_rate, ascent_meters, garmin_workout_feel, garmin_perceived_effort FROM activity WHERE sport = 'running' AND start_time >= ? AND start_time <= CURRENT_TIMESTAMP ORDER BY start_time DESC",
                 (result, row) -> new ActivitySummary(result.getLong("id"), result.getString("sport"), result.getString("sub_sport"),
                         result.getTimestamp("start_time").toInstant(), result.getObject("elapsed_seconds", Double.class),
                         result.getObject("distance_meters", Double.class), result.getObject("average_heart_rate", Integer.class),
-                        result.getObject("ascent_meters", Double.class)), Timestamp.from(from));
+                        result.getObject("ascent_meters", Double.class), result.getObject("garmin_workout_feel", Integer.class),
+                        result.getObject("garmin_perceived_effort", Integer.class)), Timestamp.from(from));
     }
 
     @GetMapping("/api/activities/{id}")
@@ -114,8 +114,8 @@ public class ActivityController {
 
     private ActivityDetail loadActivity(long id, boolean forPdf) {
         List<ActivityDetail> activities = jdbc.query(
-                "SELECT id, sport, sub_sport, start_time, elapsed_seconds, moving_seconds, distance_meters, average_speed_mps, average_heart_rate, maximum_heart_rate, average_cadence, ascent_meters, calories, garmin_activity_name, garmin_average_speed_mps, garmin_training_effect, garmin_anaerobic_training_effect, garmin_activity_training_load FROM activity WHERE id = ?",
-                (result, row) -> new ActivityDetail(new ActivitySummary(result.getLong("id"), result.getString("sport"), result.getString("sub_sport"), result.getTimestamp("start_time").toInstant(), result.getObject("elapsed_seconds", Double.class), result.getObject("distance_meters", Double.class), result.getObject("average_heart_rate", Integer.class), result.getObject("ascent_meters", Double.class)), result.getObject("moving_seconds", Double.class), result.getObject("average_speed_mps", Double.class), result.getObject("maximum_heart_rate", Integer.class), result.getObject("average_cadence", Integer.class), result.getObject("calories", Integer.class), new GarminTrainingMetrics(result.getObject("garmin_training_effect", Double.class), result.getObject("garmin_anaerobic_training_effect", Double.class), result.getObject("garmin_activity_training_load", Double.class)), new GarminActivityMetrics(result.getString("garmin_activity_name"), result.getObject("garmin_average_speed_mps", Double.class)), List.of(), List.of(), List.of(), List.of()), id);
+                "SELECT id, sport, sub_sport, start_time, elapsed_seconds, moving_seconds, distance_meters, average_speed_mps, average_heart_rate, maximum_heart_rate, average_cadence, ascent_meters, calories, garmin_activity_name, garmin_average_speed_mps, garmin_training_effect, garmin_anaerobic_training_effect, garmin_activity_training_load, garmin_workout_feel, garmin_perceived_effort FROM activity WHERE id = ?",
+                (result, row) -> new ActivityDetail(new ActivitySummary(result.getLong("id"), result.getString("sport"), result.getString("sub_sport"), result.getTimestamp("start_time").toInstant(), result.getObject("elapsed_seconds", Double.class), result.getObject("distance_meters", Double.class), result.getObject("average_heart_rate", Integer.class), result.getObject("ascent_meters", Double.class), result.getObject("garmin_workout_feel", Integer.class), result.getObject("garmin_perceived_effort", Integer.class)), result.getObject("moving_seconds", Double.class), result.getObject("average_speed_mps", Double.class), result.getObject("maximum_heart_rate", Integer.class), result.getObject("average_cadence", Integer.class), result.getObject("calories", Integer.class), new GarminTrainingMetrics(result.getObject("garmin_training_effect", Double.class), result.getObject("garmin_anaerobic_training_effect", Double.class), result.getObject("garmin_activity_training_load", Double.class)), new GarminActivityMetrics(result.getString("garmin_activity_name"), result.getObject("garmin_average_speed_mps", Double.class)), new GarminSelfAssessment(result.getObject("garmin_workout_feel", Integer.class), result.getObject("garmin_perceived_effort", Integer.class)), List.of(), List.of(), List.of(), List.of()), id);
         if (activities.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         ActivityDetail activity = activities.getFirst();
         int recordLimit = forPdf ? PDF_MAX_RECORDS + 1 : Integer.MAX_VALUE;
@@ -156,7 +156,7 @@ public class ActivityController {
         List<Pause> pauses = jdbc.query("SELECT start_elapsed_seconds, end_elapsed_seconds FROM activity_pause WHERE activity_id = ? ORDER BY pause_number LIMIT ?",
                 (result, row) -> new Pause(result.getDouble("start_elapsed_seconds"), result.getDouble("end_elapsed_seconds")), id, rowLimit);
         if (laps.size() == rowLimit || workoutSteps.size() == rowLimit || pauses.size() == rowLimit) throw oversizedPdf();
-        return new ActivityDetail(activity.activity(), activity.movingSeconds(), activity.averageSpeedMetersPerSecond(), activity.maximumHeartRate(), activity.averageCadence(), activity.calories(), activity.garminTrainingMetrics(), activity.garminActivityMetrics(), records, laps, workoutSteps, pauses);
+        return new ActivityDetail(activity.activity(), activity.movingSeconds(), activity.averageSpeedMetersPerSecond(), activity.maximumHeartRate(), activity.averageCadence(), activity.calories(), activity.garminTrainingMetrics(), activity.garminActivityMetrics(), activity.selfAssessment(), records, laps, workoutSteps, pauses);
     }
 
     private static ResponseStatusException oversizedPdf() {
@@ -214,7 +214,13 @@ public class ActivityController {
     }
 
     public record ActivitySummary(long id, String sport, String subSport, Instant startTime, Double elapsedSeconds,
-                                  Double distanceMeters, Integer averageHeartRate, Double ascentMeters) { }
+                                  Double distanceMeters, Integer averageHeartRate, Double ascentMeters,
+                                  Integer garminWorkoutFeel, Integer garminPerceivedEffort) {
+        ActivitySummary(long id, String sport, String subSport, Instant startTime, Double elapsedSeconds,
+                        Double distanceMeters, Integer averageHeartRate, Double ascentMeters) {
+            this(id, sport, subSport, startTime, elapsedSeconds, distanceMeters, averageHeartRate, ascentMeters, null, null);
+        }
+    }
     public record ActivityRecord(Double elapsedSeconds, Double distanceMeters, Double latitude, Double longitude,
                                  Double altitudeMeters, Double speedMetersPerSecond, Integer heartRate, Integer cadence,
                                  Double stepLengthMeters, Double verticalOscillationCentimeters,
@@ -245,14 +251,15 @@ public class ActivityController {
     public record Pause(Double startElapsedSeconds, Double endElapsedSeconds) { }
     public record GarminTrainingMetrics(Double aerobicTrainingEffect, Double anaerobicTrainingEffect, Double trainingLoad) { }
     public record GarminActivityMetrics(String activityName, Double averageSpeedMetersPerSecond) { }
+    public record GarminSelfAssessment(Integer feel, Integer perceivedEffort) { }
     public record ActivityDetail(ActivitySummary activity, Double movingSeconds, Double averageSpeedMetersPerSecond,
                                  Integer maximumHeartRate, Integer averageCadence, Integer calories, GarminTrainingMetrics garminTrainingMetrics,
-                                  GarminActivityMetrics garminActivityMetrics,
+                                  GarminActivityMetrics garminActivityMetrics, GarminSelfAssessment selfAssessment,
                                   List<ActivityRecord> records, List<Lap> laps,
                                   List<WorkoutStep> workoutSteps, List<Pause> pauses) {
         ActivityDetail(ActivitySummary activity, Double movingSeconds, Double averageSpeedMetersPerSecond,
                        Integer maximumHeartRate, Integer averageCadence, Integer calories) {
-            this(activity, movingSeconds, averageSpeedMetersPerSecond, maximumHeartRate, averageCadence, calories, null, null, List.of(), List.of(), List.of(), List.of());
+            this(activity, movingSeconds, averageSpeedMetersPerSecond, maximumHeartRate, averageCadence, calories, null, null, null, List.of(), List.of(), List.of(), List.of());
         }
     }
 }

@@ -143,8 +143,8 @@ public class ImportService {
 
     public void saveGarminTrainingMetrics(long activityId, GarminPersonalApiClient.TrainingMetrics metrics) {
         if (metrics == null) throw new IllegalArgumentException("Garmin training metrics are required");
-        int updated = jdbc.update("UPDATE activity SET garmin_activity_name = COALESCE(?, garmin_activity_name), garmin_average_speed_mps = COALESCE(?, garmin_average_speed_mps), garmin_training_effect = COALESCE(?, garmin_training_effect), garmin_anaerobic_training_effect = COALESCE(?, garmin_anaerobic_training_effect), garmin_activity_training_load = COALESCE(?, garmin_activity_training_load), garmin_enrichment_complete = TRUE WHERE id = ?",
-                metrics.activityName(), metrics.averageSpeedMetersPerSecond(), metrics.aerobicTrainingEffect(), metrics.anaerobicTrainingEffect(), metrics.trainingLoad(), activityId);
+        int updated = jdbc.update("UPDATE activity SET garmin_activity_name = COALESCE(?, garmin_activity_name), garmin_average_speed_mps = COALESCE(?, garmin_average_speed_mps), garmin_training_effect = COALESCE(?, garmin_training_effect), garmin_anaerobic_training_effect = COALESCE(?, garmin_anaerobic_training_effect), garmin_activity_training_load = COALESCE(?, garmin_activity_training_load), garmin_workout_feel = COALESCE(?, garmin_workout_feel), garmin_perceived_effort = COALESCE(?, garmin_perceived_effort), garmin_enrichment_complete = TRUE WHERE id = ?",
+                metrics.activityName(), metrics.averageSpeedMetersPerSecond(), metrics.aerobicTrainingEffect(), metrics.anaerobicTrainingEffect(), metrics.trainingLoad(), metrics.workoutFeel(), metrics.perceivedEffort(), activityId);
         if (updated != 1) throw new IllegalStateException("Imported activity is unavailable");
         changed(activityId);
     }

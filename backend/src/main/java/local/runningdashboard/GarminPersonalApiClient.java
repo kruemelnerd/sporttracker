@@ -74,7 +74,18 @@ public class GarminPersonalApiClient {
         return new TrainingMetrics(text(detail.path("activityName"), 200), metric(summary.path("averageSpeed"), 0, 20),
                 metric(summary.path("trainingEffect"), 0, 5),
                 metric(summary.path("anaerobicTrainingEffect"), 0, 5),
-                metric(summary.path("activityTrainingLoad"), 0, 10_000));
+                metric(summary.path("activityTrainingLoad"), 0, 10_000),
+                feel(summary.path("directWorkoutFeel")), perceivedEffort(summary.path("directWorkoutRpe")));
+    }
+
+    private static Integer feel(JsonNode value) {
+        int score = value.isIntegralNumber() ? value.intValue() : -1;
+        return switch (score) { case 0, 25, 50, 75, 100 -> score; default -> null; };
+    }
+
+    private static Integer perceivedEffort(JsonNode value) {
+        int score = value.isIntegralNumber() ? value.intValue() : -1;
+        return score >= 10 && score <= 100 && score % 10 == 0 ? score / 10 : null;
     }
 
     private static String text(JsonNode value, int maximumLength) {
@@ -192,9 +203,14 @@ public class GarminPersonalApiClient {
     public record Download(int status, byte[] body, String contentType, Duration retryAfter) { }
     public record TrainingMetrics(String activityName, Double averageSpeedMetersPerSecond,
                                   Double aerobicTrainingEffect,
-                                  Double anaerobicTrainingEffect, Double trainingLoad) {
+                                  Double anaerobicTrainingEffect, Double trainingLoad,
+                                  Integer workoutFeel, Integer perceivedEffort) {
+        public TrainingMetrics(String activityName, Double averageSpeedMetersPerSecond, Double aerobicTrainingEffect,
+                               Double anaerobicTrainingEffect, Double trainingLoad) {
+            this(activityName, averageSpeedMetersPerSecond, aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, null, null);
+        }
         public TrainingMetrics(Double aerobicTrainingEffect, Double anaerobicTrainingEffect, Double trainingLoad) {
-            this(null, null, aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad);
+            this(null, null, aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, null, null);
         }
     }
     private record Token(String value, Instant expiresAt) { }

@@ -64,6 +64,10 @@
                 <span>{{ duration(run.elapsedSeconds) }}</span>
                 <strong>{{ paceForRun(run) }}</strong>
                 <span>{{ heartRate(run.averageHeartRate) }}</span>
+                <span v-if="run.garminWorkoutFeel != null || run.garminPerceivedEffort != null" class="self-assessment">
+                  {{ run.garminWorkoutFeel == null ? '' : `${feelIcon(run.garminWorkoutFeel)} ${feelLabel(run.garminWorkoutFeel)}` }}
+                  {{ run.garminPerceivedEffort == null ? '' : `${run.garminPerceivedEffort}/10 · ${effortLabel(run.garminPerceivedEffort)}` }}
+                </span>
               </span>
             </RouterLink>
           </li>
@@ -78,6 +82,7 @@ import { computed, onMounted, ref } from 'vue'
 import { getActivities } from '../api'
 import { RouterLink } from 'vue-router'
 import { sixWeekStart, summarizeActivities, type Activity } from '../dashboard'
+import { garminEffortLabel, garminFeelIcon, garminFeelLabel } from '../activityDetail'
 import MetricCard from '../components/MetricCard.vue'
 import ActivityTypeIcon from '../components/ActivityTypeIcon.vue'
 
@@ -99,6 +104,9 @@ const pace = (secondsPerKm: number | null) => {
 }
 const elevation = (meters: number | null, incomplete: boolean) => incomplete ? 'Unvollständig' : meters === null ? '–' : `${Math.round(meters)} m`
 const heartRate = (bpm: number | null) => bpm === null ? '–' : `${bpm} bpm`
+const feelLabel = garminFeelLabel
+const feelIcon = garminFeelIcon
+const effortLabel = garminEffortLabel
 const trainingType = (subSport: string | null) => subSport ? subSport.replaceAll('_', ' ') : 'Lauf'
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const paceForRun = (run: Activity) => run.elapsedSeconds === null || run.distanceMeters === null || run.distanceMeters <= 0
@@ -148,6 +156,7 @@ onMounted(async () => {
 .run-description time, .run-metrics span { color: var(--color-muted); font-size: .875rem; }
 .run-metrics { justify-content: flex-end; }
 .run-metrics strong { color: var(--color-accent-strong); white-space: nowrap; }
+.run-metrics .self-assessment { flex-basis: 100%; color: var(--color-muted); font-size: .8rem; }
 @media (min-width: 1024px) {
   .metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .weeks ol { grid-template-columns: repeat(6, minmax(0, 1fr)); }

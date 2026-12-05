@@ -132,6 +132,17 @@ describe('Activity detail view', () => {
     expect(wrapper.find('[data-testid="garmin-training-metrics"]').exists()).toBe(false)
   })
 
+  it('shows Garmin self assessment only when values exist', async () => {
+    getActivity.mockResolvedValueOnce({
+      ...noData,
+      selfAssessment: { feel: 100, perceivedEffort: 2 },
+    })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.get('[data-testid="self-assessment"]').text()).toContain('💪 Stark')
+    expect(wrapper.get('[data-testid="self-assessment"]').text()).toContain('2/10 – Leicht')
+  })
+
   it('keeps the five-metric overview and orders collapsible statistics/export after activity sections', async () => {
     getActivity.mockResolvedValueOnce({
       ...noData,

@@ -101,6 +101,8 @@ function exportSections(
   ]
   const training = source.querySelector(':scope > [data-testid="garmin-training-metrics"]')
   if (training) sections.push({ title: text(training.querySelector('h2')), rows: metricRows(training) })
+  const selfAssessment = source.querySelector(':scope > [data-testid="self-assessment"]')
+  if (selfAssessment) sections.push({ title: text(selfAssessment.querySelector('h2')), rows: metricRows(selfAssessment) })
 
   const statistics = source.querySelector(':scope > [data-testid="activity-statistics"]')!
   const groups = statistics.querySelectorAll('.statistics-group')
