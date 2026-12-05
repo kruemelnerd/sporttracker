@@ -7,6 +7,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/repo/scripts" "$tmp/bin" "$tmp/backups"
 cp "$root/scripts/update-production.sh" "$tmp/repo/scripts/update-production.sh"
 cp "$root/scripts/production-compose.sh" "$tmp/repo/scripts/production-compose.sh"
+cp "$root/scripts/ensure-pdf-cache-volume.sh" "$tmp/repo/scripts/ensure-pdf-cache-volume.sh"
 printf '# test Compose file\n' > "$tmp/repo/compose.production.yaml"
 printf 'SPORTTRACKER_IMAGE=ghcr.io/kruemelnerd/sporttracker\nSPORTTRACKER_IMAGE_DIGEST=sha256:%064d\n' 0 > "$tmp/production.env"
 chmod 600 "$tmp/production.env"
@@ -17,6 +18,13 @@ cat > "$tmp/bin/docker" <<'SH'
 printf '%s\n' "$*" >> "$CALL_LOG"
 case "$*" in
   'context inspect default --format {{.Endpoints.docker.Host}}') echo 'unix:///var/run/docker.sock' ;;
+  'volume inspect sporttracker-prod-pdf-cache')
+    [[ -f $PDF_CACHE_VOLUME ]]
+    exit ;;
+  'volume create sporttracker-prod-pdf-cache')
+    [[ -e $PDF_CACHE_VOLUME ]] || printf 'preserve-me\n' >"$PDF_CACHE_VOLUME"
+    printf 'volume-create\n' >>"$EVENT_LOG"
+    exit 0 ;;
   *' ps -q app') echo 'fixture-app' ;;
   *' config --hash app'*) [[ " $* " == *'compose.production.garmin.yaml'* ]] && printf 'app %064d\n' 2 || printf 'app %064d\n' 1 ;;
   *' inspect -f {{index .Config.Labels "com.docker.compose.config-hash"}} fixture-app') printf '%064d\n' 1 ;;
@@ -47,6 +55,7 @@ printf 'deploy %s\n' "$*" >> "$EVENT_LOG"
 SH
 chmod +x "$tmp/bin/"* "$tmp/repo/scripts/"*.sh
 export CALL_LOG="$tmp/docker.log" EVENT_LOG="$tmp/events.log"
+export PDF_CACHE_VOLUME="$tmp/pdf-cache-volume"
 : > "$CALL_LOG"; : > "$EVENT_LOG"
 export PATH="$tmp/bin:$PATH"
 export REAL_STAT="$real_stat"
@@ -77,7 +86,7 @@ assert_no_events
 if BACKUP_FAIL=1 run "$image" >/dev/null 2>&1; then
   echo 'Deployment continued after a failed backup' >&2; exit 1
 fi
-[[ $(sed -n '1s/ .*$//p' "$EVENT_LOG") == backup && $(wc -l < "$EVENT_LOG") == 1 ]] || { echo 'Backup failure triggered deployment' >&2; exit 1; }
+[[ $(sed -n '1p' "$EVENT_LOG") == volume-create && $(sed -n '2s/ .*$//p' "$EVENT_LOG") == backup && $(wc -l < "$EVENT_LOG") == 2 ]] || { echo 'Backup failure triggered deployment or volume was not prepared first' >&2; exit 1; }
 : > "$EVENT_LOG"
 
 # Enabled Garmin without a key fails before the backup or deployment.
@@ -94,10 +103,14 @@ if GARMIN_TEST_KEY=/wrong run "$image" >/dev/null 2>&1; then echo 'Accepted Garm
 assert_no_events
 export GARMIN_TEST_KEY="$tmp/garmin-key"
 run "$current_image" >/dev/null
-[[ $(sed -n '1s/ .*$//p' "$EVENT_LOG") == backup && $(sed -n '2s/ .*$//p' "$EVENT_LOG") == deploy ]] || { echo 'Same-digest Garmin activation did not run the verified backup/deploy flow' >&2; exit 1; }
+[[ $(sed -n '1s/ .*$//p' "$EVENT_LOG") == backup && $(sed -n '2s/ .*$//p' "$EVENT_LOG") == deploy ]] || { echo 'Update did not run backup/deploy with the existing PDF cache volume' >&2; exit 1; }
+[[ $(grep -c '^volume create ' "$EVENT_LOG" || true) == 0 ]] || { echo 'Update recreated the existing PDF cache volume' >&2; exit 1; }
+[[ $(cat "$PDF_CACHE_VOLUME") == preserve-me ]] || { echo 'Update did not retain the created volume' >&2; exit 1; }
 : > "$EVENT_LOG"
 run "$image" >/dev/null
 [[ $(sed -n '1s/ .*$//p' "$EVENT_LOG") == backup && $(sed -n '2s/ .*$//p' "$EVENT_LOG") == deploy ]] || { echo 'Missing or out-of-order backup/deployment' >&2; exit 1; }
+[[ $(grep -c '^volume create ' "$EVENT_LOG" || true) == 0 ]] || { echo 'Update recreated the existing PDF cache volume' >&2; exit 1; }
+[[ $(cat "$PDF_CACHE_VOLUME") == preserve-me ]] || { echo 'Update changed existing PDF cache volume data' >&2; exit 1; }
 grep -q -- '-f .*compose.production.garmin.yaml' "$CALL_LOG" || { echo 'Update status check omitted Garmin override' >&2; exit 1; }
 grep -q 'GARMIN_PRODUCTION_ENABLED=true' "$tmp/production.env" || { echo 'Update lost persistent Garmin mode' >&2; exit 1; }
 if grep -q 'never-log-this-secret' "$CALL_LOG" "$EVENT_LOG"; then echo 'Update leaked Garmin key' >&2; exit 1; fi

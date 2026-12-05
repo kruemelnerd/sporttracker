@@ -54,6 +54,7 @@ old_digest=$(sed -n 's/^SPORTTRACKER_IMAGE_DIGEST=//p' "$env_file")
 for volume in sporttracker-prod-postgres sporttracker-prod-fit; do
   "${docker[@]}" volume inspect "$volume" >/dev/null 2>&1 || fail "required external volume is missing: $volume (create it deliberately; no volumes were created)"
 done
+"$script_dir/ensure-pdf-cache-volume.sh" || fail 'could not prepare the persistent PDF cache volume'
 
 old_id=$("${compose[@]}" ps -q app) || fail 'cannot inspect current app service'
 old_image=
