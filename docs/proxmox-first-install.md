@@ -188,7 +188,7 @@ sudo ./scripts/deploy-verified.sh \
   "$IMAGE"
 ```
 
-Der Verifier muss unmittelbar auf der Ziel-VM laufen. Der Deployment-Runner persistiert nach der Prüfung den neuen Digest atomar in der angegebenen Compose-Umgebung und bewahrt die vorige Datei als `production.env.previous.<UTC-Zeit>`. Ein normaler Compose-Neustart verwendet damit denselben freigegebenen Digest.
+Der Verifier muss unmittelbar auf der Ziel-VM laufen. Der Deployment-Runner persistiert den neuen Digest erst nach erfolgreicher Readiness atomar in der angegebenen Compose-Umgebung und bewahrt dann die vorige Datei als `production.env.previous.<UTC-Zeit>`. Ein normaler Compose-Neustart verwendet damit denselben freigegebenen Digest.
 
 ### N. Health- und Readiness-Prüfung
 
@@ -200,7 +200,7 @@ curl --fail --silent --show-error http://127.0.0.1:8080/api/ready
 
 Danach Proxyzugriff von einem LAN-Client testen. In `ps` müssen DB und App gesund sein; API Health/Readiness müssen erfolgreich sein; Datenbankport darf nicht am Host veröffentlicht sein; App-Port bleibt Loopback-only. Secrets nicht mit `config`, `inspect`, `env` oder Logs ausgeben.
 
-**Migration-/Rollback-Grenze:** Das Deployment kann bei Readiness-Fehlern durch Flyway bereits veränderte Datenbankstrukturen hinterlassen. Der Runner führt deshalb absichtlich keinen automatischen Image-Rollback aus und meldet keinen Erfolg. Volumes/Container nicht löschen und nicht blind auf einen alten App-Digest umstellen. Zustand sichern, Logs ohne Secrets prüfen, Schema-/Migrationsstand erfassen und manuelle Wiederherstellung aus einem verifizierten Backup in neue isolierte Volumes planen. Es gibt keine automatische Flyway-Rückmigration; ein Container-Rollback ist keine Datenbankwiederherstellung. Auch ein unvollständiger Containerstart ist kein erfolgreicher Rollback.
+**Migration-/Rollback-Grenze:** Bei Readiness-Fehlern bleibt `production.env` unverändert, aber Flyway kann die Datenbank bereits migriert haben. Der Runner führt deshalb absichtlich keinen automatischen Image-Rollback aus und meldet keinen Erfolg. Zustand und Backup erhalten, Logs ohne Secrets prüfen und Schema-/Migrationsstand erfassen. Den bisherigen Digest nur dann manuell starten, wenn seine Kompatibilität mit dem aktuellen Schema nachgewiesen ist. Andernfalls verifiziertes Backup ausschließlich in neue isolierte Volumes wiederherstellen, Daten und Schema prüfen und Cutover separat planen. Niemals produktive Volumes löschen oder überschreiben. Es gibt keine automatische Flyway-Rückmigration; ein Container-Rollback ist keine Datenbankwiederherstellung.
 
 **Abnahmekriterien Phase 4:** Auf der VM lief die vollständige Release-Verifikation erfolgreich; der Digest ist persistent gespeichert und die vorherige Compose-Datei geschützt erhalten; App/DB sind gesund; lokale Health-/Readiness- und LAN-Proxy-Prüfung sind erfolgreich; Backup liegt extern und ein isolierter Restore wurde geprüft. Erst danach echte Trainingsdaten übernehmen.
 

@@ -67,20 +67,20 @@ fi
 
 saved_env="${env_file}.previous.$(date -u +%Y%m%dT%H%M%S.%NZ)"
 [[ ! -e $saved_env && ! -L $saved_env ]] || fail 'previous-configuration backup path already exists; refusing ambiguous update'
-cp -p -- "$env_file" "$saved_env" || fail 'could not preserve previous Compose environment'
 updated_env=$(mktemp "${env_file}.tmp.XXXXXXXX") || fail 'could not prepare atomic Compose environment update'
 if ! awk -v digest="${image##*@}" '
   /^SPORTTRACKER_IMAGE_DIGEST=/ { count++; print "SPORTTRACKER_IMAGE_DIGEST=" digest; next }
   { print }
   END { if (count != 1) exit 1 }
 ' "$env_file" >"$updated_env"; then
-  fail 'could not safely update saved image digest'
+  fail 'could not safely prepare saved image digest'
 fi
 chmod "$mode" "$updated_env" || fail 'could not preserve Compose environment permissions'
-mv -f -- "$updated_env" "$env_file" || fail "could not atomically persist verified digest; previous configuration is at $saved_env"
-updated_env=
 
 if SPORTTRACKER_IMAGE_DIGEST="${image##*@}" "${compose[@]}" up -d --wait --wait-timeout 180 app; then
+  cp -p -- "$env_file" "$saved_env" || fail 'app is ready, but could not preserve previous Compose environment'
+  mv -f -- "$updated_env" "$env_file" || fail "app is ready, but could not atomically persist its digest; previous configuration is at $saved_env"
+  updated_env=
   echo "Ready: $image (saved configuration: $env_file; previous: $saved_env)"
   exit 0
 fi
