@@ -7,7 +7,7 @@ describe('DashboardView', () => {
 
   it('renders calculated totals, weekly buckets and a link to the run', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([
-      { id: 12, sport: 'running', subSport: 'trail', startTime: new Date().toISOString(), elapsedSeconds: 3600, distanceMeters: 10000, averageHeartRate: 150, ascentMeters: 200 },
+      { id: 12, sport: 'running', subSport: 'trail', startTime: new Date().toISOString(), elapsedSeconds: 3600, distanceMeters: 10000, averageHeartRate: 150, ascentMeters: 200, garminWorkoutFeel: 100, garminPerceivedEffort: 2 },
     ]), { status: 200 }))
 
     const wrapper = mount(DashboardView, { global: { stubs: { RouterLink: { template: '<a :href="to"><slot /></a>', props: ['to'] } } } })
@@ -23,6 +23,8 @@ describe('DashboardView', () => {
     expect(wrapper.findAll('[data-testid^="week-bar-"]')).toHaveLength(6)
     expect(wrapper.get('[data-testid="week-bar-5"]').text()).toContain('10.00 km')
     expect(wrapper.get('[data-testid="activity-12"]').find('svg[aria-hidden="true"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="activity-12"]').text()).toContain('💪 Stark')
+    expect(wrapper.get('[data-testid="activity-12"]').text()).toContain('2/10 · Leicht')
   })
 
   it('shows a useful empty state without null-like values', async () => {

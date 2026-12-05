@@ -145,6 +145,16 @@ export function displayCadence(value: number | null): string {
   return value === null ? '–' : `${value * 2} steps/min`
 }
 
+const GARMIN_FEEL_LABELS: Record<number, string> = { 0: 'Sehr schwach', 25: 'Schwach', 50: 'Normal', 75: 'Gut', 100: 'Stark' }
+const GARMIN_FEEL_ICONS: Record<number, string> = { 0: '😫', 25: '😕', 50: '😐', 75: '🙂', 100: '💪' }
+const GARMIN_EFFORT_LABELS: Record<number, string> = {
+  1: 'Sehr leicht', 2: 'Leicht', 3: 'Mäßig', 4: 'Etwas anstrengend', 5: 'Anstrengend',
+  6: 'Anstrengend', 7: 'Sehr anstrengend', 8: 'Sehr anstrengend', 9: 'Sehr anstrengend', 10: 'Maximal',
+}
+export const garminFeelLabel = (value: number) => GARMIN_FEEL_LABELS[value] ?? ''
+export const garminFeelIcon = (value: number) => GARMIN_FEEL_ICONS[value] ?? ''
+export const garminEffortLabel = (value: number) => GARMIN_EFFORT_LABELS[value] ?? ''
+
 export function chartSeries(records: ActivityRecord[]) {
   const distanceAxis = records.length > 0
     && records.every((record, index) => record.distanceMeters !== null
@@ -266,6 +276,7 @@ export type TrainingSummary = {
   cadence_steps_per_min?: number
   ascent_m?: number
   garmin?: { aerobic_training_effect?: number; anaerobic_training_effect?: number; training_load?: number }
+  self_assessment?: { feel?: { score: number; label: string }; perceived_effort?: { value: number; label: string } }
   splits?: TrainingSummarySplit[]
 }
 
@@ -305,6 +316,7 @@ export function createTrainingSummary(detail: ActivityDetail, includeSplits = fa
     ...(rounded(detail.maximumHeartRate) !== undefined ? { max: rounded(detail.maximumHeartRate) } : {}),
   }
   const metrics = detail.garminTrainingMetrics
+  const assessment = detail.selfAssessment
   const garmin = {
     ...(rounded(metrics.aerobicTrainingEffect, 1) !== undefined ? { aerobic_training_effect: rounded(metrics.aerobicTrainingEffect, 1) } : {}),
     ...(rounded(metrics.anaerobicTrainingEffect, 1) !== undefined ? { anaerobic_training_effect: rounded(metrics.anaerobicTrainingEffect, 1) } : {}),
@@ -327,6 +339,12 @@ export function createTrainingSummary(detail: ActivityDetail, includeSplits = fa
     ...(detail.averageCadence !== null && Number.isFinite(detail.averageCadence) ? { cadence_steps_per_min: Math.round(detail.averageCadence * 2) } : {}),
     ...(rounded(activity.ascentMeters) !== undefined ? { ascent_m: rounded(activity.ascentMeters) } : {}),
     ...(Object.keys(garmin).length ? { garmin } : {}),
+    ...(assessment && (assessment.feel !== null || assessment.perceivedEffort !== null) ? {
+      self_assessment: {
+        ...(assessment.feel !== null && garminFeelLabel(assessment.feel) ? { feel: { score: assessment.feel, label: garminFeelLabel(assessment.feel) } } : {}),
+        ...(assessment.perceivedEffort !== null && garminEffortLabel(assessment.perceivedEffort) ? { perceived_effort: { value: assessment.perceivedEffort, label: garminEffortLabel(assessment.perceivedEffort) } } : {}),
+      },
+    } : {}),
     ...(splitRows?.length ? { splits: splitRows } : {}),
   }
 }

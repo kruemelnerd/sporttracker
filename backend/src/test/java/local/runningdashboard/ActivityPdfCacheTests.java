@@ -54,4 +54,26 @@ class ActivityPdfCacheTests {
             cache.shutdown();
         }
     }
+
+    @Test
+    void replacesEntriesFromAnOlderExportLayoutVersion() throws Exception {
+        var cache = new ActivityPdfCache(directory);
+        try {
+            var oldBytes = "%PDF-old".getBytes();
+            Files.write(directory.resolve("7.pdf"), oldBytes);
+            Files.writeString(directory.resolve("7.meta"), "1\n" + Instant.now().toEpochMilli() + "\nold.pdf");
+            var renders = new AtomicInteger();
+
+            var result = cache.get(7, () -> {
+                renders.incrementAndGet();
+                return new ActivityPdfRenderer.Pdf("new.pdf", "%PDF-new".getBytes());
+            });
+
+            assertEquals(1, renders.get());
+            assertEquals("new.pdf", result.filename());
+            assertEquals("2", Files.readString(directory.resolve("7.meta")).split("\n", 2)[0]);
+        } finally {
+            cache.shutdown();
+        }
+    }
 }

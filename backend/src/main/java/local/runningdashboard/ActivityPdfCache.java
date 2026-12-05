@@ -21,7 +21,7 @@ import jakarta.annotation.PreDestroy;
 class ActivityPdfCache {
     private static final Logger LOG = LoggerFactory.getLogger(ActivityPdfCache.class);
     private static final Duration TTL = Duration.ofDays(42);
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
     private final Object[] locks = new Object[256];
     private final Path directory;
     private final ThreadPoolTaskExecutor executor;

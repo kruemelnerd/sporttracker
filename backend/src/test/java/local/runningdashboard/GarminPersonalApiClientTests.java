@@ -55,7 +55,7 @@ class GarminPersonalApiClientTests {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/personalapitoken-service/personal-api/personal-api-key/token", exchange -> respond(exchange, 200, "token"));
         server.createContext("/activity-service/activity/101", exchange -> respond(exchange, 200,
-                "{\"activityName\":\"Morning run\",\"summaryDTO\":{\"trainingEffect\":3.7,\"anaerobicTrainingEffect\":0,\"activityTrainingLoad\":191.5,\"averageSpeed\":2.5}}"));
+                "{\"activityName\":\"Morning run\",\"summaryDTO\":{\"trainingEffect\":3.7,\"anaerobicTrainingEffect\":0,\"activityTrainingLoad\":191.5,\"averageSpeed\":2.5,\"directWorkoutFeel\":100,\"directWorkoutRpe\":20}}"));
         server.start();
 
         var metrics = client(10, 2).activityTrainingMetrics("101");
@@ -64,6 +64,8 @@ class GarminPersonalApiClientTests {
         assertEquals(2.5, metrics.averageSpeedMetersPerSecond());
         assertEquals(3.7, metrics.aerobicTrainingEffect());
         assertEquals(0.0, metrics.anaerobicTrainingEffect());
+        assertEquals(100, metrics.workoutFeel());
+        assertEquals(2, metrics.perceivedEffort());
     }
 
     @Test
@@ -201,6 +203,34 @@ class GarminPersonalApiClientTests {
         assertEquals(null, metrics.aerobicTrainingEffect());
         assertEquals(null, metrics.anaerobicTrainingEffect());
         assertEquals(null, metrics.trainingLoad());
+    }
+
+    @Test
+    void mapsGarminSelfAssessmentScaleAndDoesNotInventUnratedValues() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/personalapitoken-service/personal-api/personal-api-key/token", exchange -> respond(exchange, 200, "token"));
+        server.createContext("/activity-service/activity/123", exchange -> respond(exchange, 200,
+                "{\"summaryDTO\":{\"directWorkoutFeel\":75,\"directWorkoutRpe\":0}}"));
+        server.start();
+
+        var metrics = client(10, 2).activityTrainingMetrics("123");
+
+        assertEquals(75, metrics.workoutFeel());
+        assertEquals(null, metrics.perceivedEffort());
+    }
+
+    @Test
+    void ignoresGarminSelfAssessmentValuesOutsideDocumentedScales() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/personalapitoken-service/personal-api/personal-api-key/token", exchange -> respond(exchange, 200, "token"));
+        server.createContext("/activity-service/activity/123", exchange -> respond(exchange, 200,
+                "{\"summaryDTO\":{\"directWorkoutFeel\":70,\"directWorkoutRpe\":25}}"));
+        server.start();
+
+        var metrics = client(10, 2).activityTrainingMetrics("123");
+
+        assertEquals(null, metrics.workoutFeel());
+        assertEquals(null, metrics.perceivedEffort());
     }
 
     @Test

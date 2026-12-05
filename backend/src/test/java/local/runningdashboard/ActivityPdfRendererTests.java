@@ -26,6 +26,7 @@ class ActivityPdfRendererTests {
     private static final ActivityController.ActivityDetail DETAIL = new ActivityController.ActivityDetail(
             SUMMARY, null, null, null, null, null, null,
             new ActivityController.GarminActivityMetrics("Lauf  <und>  Übung", null),
+            null,
             List.of(new ActivityController.ActivityRecord(0d, 0d, 48.1234, 11.9876, 40d, null,
                     null, null, null, null, null, null, null, null, null)),
             List.of(), List.of(), List.of());
