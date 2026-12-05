@@ -80,6 +80,8 @@ if [[ $current_digest == "${image##*@}" ]]; then
   fi
 fi
 
+"$script_dir/ensure-pdf-cache-volume.sh" || fail 'could not prepare the persistent PDF cache volume'
+
 echo 'Creating and verifying a pre-update backup (brief application downtime)...'
 bash "$script_dir/backup.sh" \
   --docker-context default \

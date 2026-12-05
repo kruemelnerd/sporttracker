@@ -18,6 +18,14 @@ if [[ $1 == image && $2 == inspect ]]; then
   esac
   exit 0
 fi
+if [[ $1 == volume && $2 == inspect && $3 == sporttracker-prod-pdf-cache ]]; then
+  [[ -f $PDF_CACHE_VOLUME ]]
+  exit
+fi
+if [[ $1 == volume && $2 == create && $3 == sporttracker-prod-pdf-cache ]]; then
+  [[ -e $PDF_CACHE_VOLUME ]] || printf 'preserve-me\n' >"$PDF_CACHE_VOLUME"
+  exit 0
+fi
 if [[ $1 == volume && $2 == inspect ]]; then exit 0; fi
 if [[ $1 == compose && " $* " == *' up -d --wait --wait-timeout 180 app '* ]]; then
   printf '%s\n' "${SPORTTRACKER_IMAGE_DIGEST:-}" >>"$DOCKER_ENV_LOG"
@@ -55,6 +63,7 @@ chmod +x "$tmp/bin/stat"
 export DOCKER_CALL_LOG="$tmp/docker.log"
 export DOCKER_ENV_LOG="$tmp/docker-env.log"
 export DOCKER_COMPOSE_LOG="$tmp/docker-compose.log"
+export PDF_CACHE_VOLUME="$tmp/pdf-cache-volume"
 export REAL_STAT="$real_stat"
 touch "$DOCKER_CALL_LOG"
 image=ghcr.io/kruemelnerd/sporttracker@sha256:5bbc988288cf286507f0c6a7cd1c38ecf8c977c97d154ed21ce939a07837daf5
@@ -73,6 +82,10 @@ if grep -q 'compose ' "$DOCKER_CALL_LOG"; then
   echo 'Compose was invoked before release verification succeeded' >&2
   exit 1
 fi
+if grep -q 'volume create sporttracker-prod-pdf-cache' "$DOCKER_CALL_LOG"; then
+  echo 'Failed release verification created a PDF cache volume' >&2
+  exit 1
+fi
 PATH="$tmp/bin:$PATH" VERIFY_SUCCESS=true SPORTTRACKER_IMAGE_DIGEST="sha256:$(printf '%064d' 0)" "$root/scripts/deploy-verified.sh" --env-file "$tmp/compose.env" --project m831-test "$image" >/dev/null
 grep -Fxq "${image##*@}" "$DOCKER_ENV_LOG" || { echo 'Compose did not receive the verified digest over an inherited old digest' >&2; exit 1; }
 grep -Fxq "SPORTTRACKER_IMAGE_DIGEST=${image##*@}" "$tmp/compose.env" || { echo 'Deployment did not persist the verified digest' >&2; exit 1; }
@@ -80,6 +93,14 @@ compgen -G "$tmp/compose.env.previous.*" >/dev/null || { echo 'Previous Compose 
 grep -q 'compose .*config --quiet' "$DOCKER_CALL_LOG" || { echo 'Deployment did not validate Compose configuration' >&2; exit 1; }
 grep -q 'volume inspect sporttracker-prod-postgres' "$DOCKER_CALL_LOG" || { echo 'Deployment did not protect/check the PostgreSQL volume' >&2; exit 1; }
 grep -q 'volume inspect sporttracker-prod-fit' "$DOCKER_CALL_LOG" || { echo 'Deployment did not protect/check the FIT volume' >&2; exit 1; }
+grep -q 'volume create sporttracker-prod-pdf-cache' "$DOCKER_CALL_LOG" || { echo 'First install did not create its missing PDF cache volume' >&2; exit 1; }
+[[ $(cat "$PDF_CACHE_VOLUME") == preserve-me ]] || { echo 'PDF cache volume marker was not preserved' >&2; exit 1; }
+create_count=$(grep -c 'volume create sporttracker-prod-pdf-cache' "$DOCKER_CALL_LOG")
+PATH="$tmp/bin:$PATH" VERIFY_SUCCESS=true SPORTTRACKER_IMAGE_DIGEST="sha256:$(printf '%064d' 0)" "$root/scripts/deploy-verified.sh" --env-file "$tmp/compose.env" --project m831-test "$image" >/dev/null
+[[ $(grep -c 'volume create sporttracker-prod-pdf-cache' "$DOCKER_CALL_LOG") == "$create_count" ]] || { echo 'Deployment recreated an existing PDF cache volume' >&2; exit 1; }
+[[ $(cat "$PDF_CACHE_VOLUME") == preserve-me ]] || { echo 'Existing PDF cache volume data changed' >&2; exit 1; }
+grep -Fq 'sporttracker-prod-pdf-cache:/pdf-cache' "$root/compose.production.yaml" || { echo 'Production Compose does not mount the persistent cache volume' >&2; exit 1; }
+grep -Fq 'mkdir /data /pdf-cache && chown 10001:10001 /data /pdf-cache' "$root/Dockerfile" || { echo 'App image does not grant UID 10001 ownership of the cache mountpoint' >&2; exit 1; }
 grep -q 'compose .*up -d --wait --wait-timeout 180 app' "$DOCKER_CALL_LOG" || { echo 'Deployment did not wait for app readiness' >&2; exit 1; }
 if grep -q 'compose.production.garmin.yaml' "$DOCKER_COMPOSE_LOG"; then echo 'Base deployment unexpectedly enabled Garmin' >&2; exit 1; fi
 if grep -q 'restoring the previous digest\|compose .*rollback' "$DOCKER_CALL_LOG"; then
