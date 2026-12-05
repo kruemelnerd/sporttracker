@@ -21,8 +21,8 @@ const presentation = computed(() => ({
 
 <style scoped>
 .outcome-badge { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; }
-.outcome-success { color: var(--color-success); background: #e8f7f1; }
-.outcome-info { color: var(--color-info); background: #eaf3fb; }
-.outcome-warning { color: var(--color-warning); background: #fff5df; }
-.outcome-danger { color: var(--color-danger); background: #fff0f0; }
+.outcome-success { color: var(--color-success); background: var(--color-success-subtle); }
+.outcome-info { color: var(--color-info); background: var(--color-info-subtle); }
+.outcome-warning { color: var(--color-warning); background: var(--color-warning-subtle); }
+.outcome-danger { color: var(--color-danger); background: var(--color-danger-subtle); }
 </style>

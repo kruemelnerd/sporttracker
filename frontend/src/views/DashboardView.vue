@@ -126,16 +126,16 @@ onMounted(async () => {
 .dashboard-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .dashboard-header h1 { margin: 0; color: var(--color-ink); font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; }
 .dashboard-header p { margin: .5rem 0 0; color: var(--color-muted); }
-.import-action { min-height: 44px; display: inline-flex; align-items: center; padding: .625rem 1rem; color: white; background: var(--color-accent-strong); border-radius: var(--radius-control); font-weight: 600; text-decoration: none; }
+.import-action { min-height: 44px; display: inline-flex; align-items: center; padding: .625rem 1rem; color: var(--color-button-text); background: var(--color-accent-strong); border-radius: var(--radius-control); font-weight: 600; text-decoration: none; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin: 0; }
 .week-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .panel { min-width: 0; padding: 1rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); }
 .panel h2, .runs-section h2 { margin: 0 0 1rem; color: var(--color-ink); font-size: 1.125rem; }
 .week-chart { height: 10rem; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .week-chart li { min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: .25rem; text-align: center; font-size: .75rem; }
-.week-bar-track { width: min(100%, 2.25rem); height: 5.5rem; display: flex; align-items: end; overflow: hidden; background: #edf2f6; border-radius: .375rem .375rem 0 0; }
+.week-bar-track { width: min(100%, 2.25rem); height: 5.5rem; display: flex; align-items: end; overflow: hidden; background: var(--color-canvas); border-radius: .375rem .375rem 0 0; }
 .week-bar { width: 100%; min-height: 0; background: var(--color-accent); border-radius: .375rem .375rem 0 0; }
-.run-count-chart .week-bar { background: #7f91a4; }
+.run-count-chart .week-bar { background: var(--color-muted); }
 .weeks ol, .runs { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .weeks ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .weeks li, .runs li { min-width: 0; padding: .75rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); }

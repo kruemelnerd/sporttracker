@@ -7,6 +7,14 @@
   font: 16px/1.35 Arial, sans-serif;
 }
 
+.visual-export-host[data-theme="dark"] { color: #e1e8f0; }
+.visual-export-host[data-theme="dark"] .visual-export-page { background: #222b36; }
+.visual-export-host[data-theme="dark"] .visual-export-page img { border-color: #465361; }
+.visual-export-host[data-theme="dark"] .visual-export-page :is(th, td) { border-color: #465361; }
+.visual-export-host[data-theme="dark"] .visual-export-page th { background: #303b48; }
+.visual-export-host[data-theme="dark"] .visual-export-page tr:nth-child(even) td { background: #29333f; }
+.visual-export-host[data-theme="dark"] .visual-export-page footer { color: #b0bdcc; }
+
 .visual-export-page {
   position: relative;
   box-sizing: border-box;

@@ -416,8 +416,8 @@ async function retry(item: QueueItem) {
 .connection-status { color: var(--color-muted); font-size: .875rem; font-weight: 600; white-space: nowrap; }
 .connection-status.connected { color: var(--color-accent-strong); }
 .connection-status.error { color: var(--color-danger, #a12622); }
-.connection-status.warning { color: #8a6200; }
-.connection-status.running { color: #1769aa; }
+.connection-status.warning { color: var(--color-warning); }
+.connection-status.running { color: var(--color-info); }
 .intervals-hint code { padding: .1rem .25rem; background: var(--color-canvas); border-radius: .25rem; }
 .intervals-activity-results { display: grid; gap: .35rem; margin: .5rem 0 0; padding-left: 1.25rem; color: var(--color-muted); font-size: .875rem; }
 .intervals-activity-results .failed, .intervals-error { color: var(--color-danger, #a12622); }
@@ -439,8 +439,8 @@ async function retry(item: QueueItem) {
 .file-picker input { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; }
 .drop-zone { width: 100%; min-height: 7rem; padding: 1rem; color: var(--color-muted); background: var(--color-canvas); border: 2px dashed #9aabba; border-radius: var(--radius-control); cursor: pointer; }
 .drop-zone:hover { border-color: var(--color-accent-strong); background: var(--color-accent-subtle); }
-.start-button, .retry-button { min-height: 44px; padding: .625rem 1rem; color: white; background: var(--color-accent-strong); border: 0; border-radius: var(--radius-control); font-weight: 600; cursor: pointer; }
-.start-button:disabled { color: #52657b; background: #e3e8ed; cursor: not-allowed; }
+.start-button, .retry-button { min-height: 44px; padding: .625rem 1rem; color: var(--color-button-text); background: var(--color-accent-strong); border: 0; border-radius: var(--radius-control); font-weight: 600; cursor: pointer; }
+.start-button:disabled { color: var(--color-muted); background: var(--color-canvas); cursor: not-allowed; }
 .queue { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
 .queue li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem 1rem; min-width: 0; padding: 1rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); }
 .file-name { min-width: 0; overflow-wrap: anywhere; }
