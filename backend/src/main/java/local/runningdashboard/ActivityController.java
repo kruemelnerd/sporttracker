@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.context.event.EventListener;
 
 @RestController
 public class ActivityController {
@@ -36,18 +37,21 @@ public class ActivityController {
     private final GarminFitFixtureAdapter adapter;
     private final Path dataDirectory;
     private final ActivityPdfRenderer pdfRenderer;
+    private final ActivityPdfCache pdfCache;
     private final ZoneId displayZone;
     private final TransactionTemplate pdfRead;
 
     public ActivityController(JdbcTemplate jdbc, GarminFitFixtureAdapter adapter,
                               @Value("${running-dashboard.data-directory}") String dataDirectory,
                               ActivityPdfRenderer pdfRenderer,
+                              ActivityPdfCache pdfCache,
                               PlatformTransactionManager transactions,
                               @Value("${running-dashboard.display-timezone}") ZoneId displayZone) {
         this.jdbc = jdbc;
         this.adapter = adapter;
         this.dataDirectory = Path.of(dataDirectory).toAbsolutePath().normalize();
         this.pdfRenderer = pdfRenderer;
+        this.pdfCache = pdfCache;
         this.displayZone = displayZone;
         this.pdfRead = new TransactionTemplate(transactions);
         this.pdfRead.setReadOnly(true);
@@ -70,11 +74,27 @@ public class ActivityController {
         if (!WORKOUT_SORTS.contains(sort) || !Set.of("asc", "desc").contains(direction)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workout order");
         }
-        var pdf = pdfRenderer.render(() -> pdfRead.execute(status -> loadActivity(id, true)),
-                timeZone == null ? displayZone : ZoneId.of(timeZone), sort, direction);
+        var zone = timeZone == null ? displayZone : ZoneId.of(timeZone);
+        java.util.function.Supplier<ActivityPdfRenderer.Pdf> render =
+                () -> pdfRenderer.render(() -> pdfRead.execute(status -> loadActivity(id, true)), zone, sort, direction);
+        boolean cacheable = zone.equals(displayZone) && "execution".equals(sort) && "asc".equals(direction);
+        if (cacheable && !Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM activity WHERE id = ?)", Boolean.class, id)))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var pdf = cacheable ? pdfCache.get(id, render) : pdfCache.renderUncached(id, render);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(pdf.filename()).build().toString())
                 .body(pdf.bytes());
+    }
+
+    @EventListener
+    void activityPdfChanged(ActivityPdfChanged event) {
+        if (event.deleted()) {
+            pdfCache.invalidate(event.activityId());
+        } else {
+            pdfCache.prewarm(event.activityId(), () -> pdfRenderer.render(
+                    () -> pdfRead.execute(status -> loadActivity(event.activityId(), true)),
+                    displayZone, "execution", "asc"));
+        }
     }
 
     @GetMapping("/api/activities")

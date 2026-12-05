@@ -26,6 +26,7 @@ running-dashboard:
     browsers: ${PLAYWRIGHT_BROWSERS_PATH:${user.home}/.cache/ms-playwright}
     chromium: ${PDF_CHROMIUM_EXECUTABLE:}
     timeout: 35s
+    cache-directory: ${PDF_CACHE_DIRECTORY:./pdf-cache}
   data-management:
     enabled: ${DATA_DELETION_ENABLED:false}
   import:

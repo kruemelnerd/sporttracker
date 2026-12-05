@@ -17,6 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class DataManagementService {
@@ -26,17 +27,26 @@ public class DataManagementService {
     private final DataMutationCoordinator mutations;
     private final TransactionTemplate transactions;
     private final OriginalFileDeletionWorker fileDeletionWorker;
+    private final ActivityPdfCache pdfCache;
     private final Clock clock = Clock.systemUTC();
     private final Map<String, Pending> confirmations = new ConcurrentHashMap<>();
 
+    @Autowired
     public DataManagementService(DataManagementRepository repository, SyncPauseRepository pauses,
-                                DataMutationCoordinator mutations, PlatformTransactionManager transactionManager,
-                                OriginalFileDeletionWorker fileDeletionWorker) {
+                                 DataMutationCoordinator mutations, PlatformTransactionManager transactionManager,
+                                 OriginalFileDeletionWorker fileDeletionWorker, ActivityPdfCache pdfCache) {
         this.repository = repository;
         this.pauses = pauses;
         this.mutations = mutations;
         this.transactions = new TransactionTemplate(transactionManager);
         this.fileDeletionWorker = fileDeletionWorker;
+        this.pdfCache = pdfCache;
+    }
+
+    public DataManagementService(DataManagementRepository repository, SyncPauseRepository pauses,
+                                 DataMutationCoordinator mutations, PlatformTransactionManager transactionManager,
+                                 OriginalFileDeletionWorker fileDeletionWorker) {
+        this(repository, pauses, mutations, transactionManager, fileDeletionWorker, null);
     }
 
     public Preview preview(Action action) {
@@ -66,7 +76,10 @@ public class DataManagementService {
             Result result = transactions.execute(status -> {
                 Result deleted = delete(action, state);
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override public void afterCommit() { cleanup.set(fileDeletionWorker.processPendingWithReport()); }
+                    @Override public void afterCommit() {
+                        if (pdfCache != null) state.deletable().forEach(activity -> pdfCache.invalidate(activity.id()));
+                        cleanup.set(fileDeletionWorker.processPendingWithReport());
+                    }
                 });
                 return deleted;
             });
