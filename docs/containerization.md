@@ -24,15 +24,16 @@ Der Actions-Run zeigt nach erfolgreichem Push den Registry-Digest, die Pull-Prü
 
 Voraussetzungen: unterstütztes Linux-Zielsystem mit Bash und GNU coreutils (`realpath`, `stat`, `sha256sum`), funktionsfähige Docker Engine mit Compose-Plugin (`docker compose`, auch kompatible neuere Hauptversionen), Buildx, containerd, GitHub CLI mit allen Verifier-Optionen, Trivy, ausreichend Speicher und gesicherter Adminzugang. PostgreSQL-Dump und Restore benötigen PostgreSQL-18-Clientwerkzeuge; die Skripte verwenden dafür den PostgreSQL-18-Container. Das FIT-Archiv benötigt GNU `tar`; Restore benötigt Python 3 zum sicheren Prüfen der Archivpfade.
 
-1. Vorhandene Volumes erst prüfen, dann nur fehlende Produktionsvolumes anlegen. Niemals ein vorhandenes Volume löschen oder ersetzen:
+1. Vorhandene Volumes erst prüfen, dann nur fehlende Datenvolumes anlegen. Niemals ein vorhandenes Volume löschen oder ersetzen. Das PDF-Cache-Volume wird von den verifizierten Installations- und Update-Skripten bei Bedarf idempotent erstellt:
 
    ```bash
    docker volume inspect sporttracker-prod-postgres  # muss bei Neuinstallation fehlschlagen
    docker volume inspect sporttracker-prod-fit       # muss bei Neuinstallation fehlschlagen
    docker volume create sporttracker-prod-postgres
    docker volume create sporttracker-prod-fit
-   docker volume create sporttracker-prod-pdf-cache
    ```
+
+   Das Image legt `/pdf-cache` mit Eigentümer UID/GID `10001` an. Beim ersten Mount eines leeren Docker-Volumes übernimmt Docker diesen Verzeichniseigentümer; bestehende Volumes werden weder neu formatiert noch per `chown` verändert. Der Cache ist regenerierbar und getrennt vom FIT-Backup.
 
 2. Secret-Dateien auf dem Host außerhalb des Repositories anlegen. Passwörter zufällig und unabhängig erzeugen; die App-Passwortdatei muss mit `postgres_app_password` übereinstimmen. PostgreSQL-Dateien müssen im Container für UID 999, App-Dateien für UID 10001 lesbar sein. Auf dem Host Modus `0400`, Verzeichniszugriff nur für den Betriebsbenutzer. Die `APP_DATABASE_URL`- und `APP_DATABASE_USERNAME`-Dateien enthalten keine Passwörter, sind aber ebenfalls nur für UID 10001 zugänglich zu machen. Keine Secret-Inhalte in Shell-History, Kommandoargumente oder Logs schreiben.
 
