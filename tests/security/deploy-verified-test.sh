@@ -26,7 +26,7 @@ if [[ $1 == volume && $2 == create && $3 == sporttracker-prod-pdf-cache ]]; then
   [[ -e $PDF_CACHE_VOLUME ]] || printf 'preserve-me\n' >"$PDF_CACHE_VOLUME"
   exit 0
 fi
-if [[ $1 == volume && $2 == inspect ]]; then exit 0; fi
+if [[ $1 == volume && $2 == inspect ]]; then [[ ${VOLUME_INSPECT_FAIL:-} != true ]]; exit; fi
 if [[ $1 == compose && " $* " == *' up -d --wait --wait-timeout 180 app '* ]]; then
   printf '%s\n' "${SPORTTRACKER_IMAGE_DIGEST:-}" >>"$DOCKER_ENV_LOG"
 fi
@@ -86,6 +86,12 @@ if grep -q 'volume create sporttracker-prod-pdf-cache' "$DOCKER_CALL_LOG"; then
   echo 'Failed release verification created a PDF cache volume' >&2
   exit 1
 fi
+cp "$tmp/compose.env" "$tmp/before-volume-failure.env"
+if PATH="$tmp/bin:$PATH" VERIFY_SUCCESS=true VOLUME_INSPECT_FAIL=true "$root/scripts/deploy-verified.sh" --env-file "$tmp/compose.env" --project m831-test "$image" >/dev/null 2>&1; then
+  echo 'Deployment continued after a required volume was missing' >&2
+  exit 1
+fi
+cmp -s "$tmp/before-volume-failure.env" "$tmp/compose.env" || { echo 'Missing volume changed the saved image digest/configuration' >&2; exit 1; }
 PATH="$tmp/bin:$PATH" VERIFY_SUCCESS=true SPORTTRACKER_IMAGE_DIGEST="sha256:$(printf '%064d' 0)" "$root/scripts/deploy-verified.sh" --env-file "$tmp/compose.env" --project m831-test "$image" >/dev/null
 grep -Fxq "${image##*@}" "$DOCKER_ENV_LOG" || { echo 'Compose did not receive the verified digest over an inherited old digest' >&2; exit 1; }
 grep -Fxq "SPORTTRACKER_IMAGE_DIGEST=${image##*@}" "$tmp/compose.env" || { echo 'Deployment did not persist the verified digest' >&2; exit 1; }
@@ -109,11 +115,13 @@ if grep -q 'restoring the previous digest\|compose .*rollback' "$DOCKER_CALL_LOG
 fi
 
 failure_log=$tmp/failure.log
+cp "$tmp/compose.env" "$tmp/before-readiness-failure.env"
 if PATH="$tmp/bin:$PATH" VERIFY_SUCCESS=true COMPOSE_UP_FAIL=true "$root/scripts/deploy-verified.sh" --env-file "$tmp/compose.env" --project m831-test "$image" >"$failure_log" 2>&1; then
   echo 'Deployment reported success after a readiness failure' >&2
   exit 1
 fi
 grep -q 'no automatic image rollback.*Flyway' "$failure_log" || { echo 'Readiness failure did not require manual database-aware recovery' >&2; exit 1; }
+cmp -s "$tmp/before-readiness-failure.env" "$tmp/compose.env" || { echo 'Readiness failure changed the saved image digest/configuration' >&2; exit 1; }
 
 # Garmin mode is opt-in, persistent in the private env, and the override remains attached to the deployment.
 printf 'GARMIN_PRODUCTION_ENABLED=true\nGARMIN_PERSONAL_API_KEY_FILE=%s\n' "$tmp/garmin-key" >>"$tmp/compose.env"
