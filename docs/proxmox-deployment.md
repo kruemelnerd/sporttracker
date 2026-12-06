@@ -18,7 +18,7 @@ Der Reverse Proxy ist ein VM-Hostdienst und benötigt keinen zusätzlichen Conta
 
 ## Docker, Werkzeug und GHCR vorbereiten
 
-Einheitlicher Installationsweg: das einzelne [`install-host-tools.sh`](../scripts/install-host-tools.sh) wie in der [README](../README.md#einfache-installation-unter-linux) herunterladen, vor Root-Ausführung prüfen und mit `sudo bash sporttracker-setup.sh` starten. Kein vorausgesetzter Git-Clone und keine parallelen manuellen Installer. Bereits funktionierendes Docker 29.9.2/Compose 5.6.1 im LXC bleibt im Standardmodus unverändert. Für eine erneute ausschließlich lesende Prüfung:
+Einheitlicher Installationsweg: das einzelne [`install-host-tools.sh`](../scripts/install-host-tools.sh) wie in der [README](../README.md#1-host-vorbereiten) herunterladen, vor Root-Ausführung prüfen und mit `sudo bash sporttracker-setup.sh` starten. Kein vorausgesetzter Git-Clone und keine parallelen manuellen Installer. Bereits funktionierendes Docker 29.9.2/Compose 5.6.1 im LXC bleibt im Standardmodus unverändert. Für eine erneute ausschließlich lesende Prüfung:
 
 ```bash
 bash sporttracker-setup.sh --check
@@ -70,7 +70,7 @@ Jede fehlgeschlagene Release-Verifikation endet, bevor Compose ausgeführt wird.
 
 4. Secret-Verzeichnis außerhalb des Repositories mit Zugriff nur für den Betriebsbenutzer erstellen. Secret-Dateien außerhalb der VM- oder Terminal-History generieren. Host-Dateirechte `0400`; PostgreSQL-Dateien müssen für Container-UID 999 und App-Configtree-Dateien für UID 10001 lesbar sein. App-URL-/Benutzerdateien dürfen keine Passwörter enthalten. Keine Secret-Werte als Kommandoargumente übergeben.
 5. Eine private Compose-Umgebungsdatei mit Modus `0600` anlegen. Sie enthält Dateipfade (`POSTGRES_ADMIN_PASSWORD_FILE`, `POSTGRES_APP_PASSWORD_FILE`, `APP_DATABASE_URL_FILE`, `APP_DATABASE_USERNAME_FILE`, `APP_DATABASE_PASSWORD_FILE`) sowie `SPORTTRACKER_IMAGE=ghcr.io/kruemelnerd/sporttracker` und `SPORTTRACKER_IMAGE_DIGEST=sha256:<freigegebener Digest>`. Keine Secret-Werte selbst eintragen.
-   6. Nur für eine erste leere Installation den geprüften Digest als Argument verwenden. Für reguläre Updates gilt stattdessen der [Update-Ablauf mit Pflicht-Backup](../README.md#manuelles-produktionsupdate-mit-pflicht-backup). Nach erfolgreicher Readiness wird die Digest-Zeile in `production.env` atomar aktualisiert und eine private Kopie der vorherigen Datei behalten:
+   6. Nur für eine erste leere Installation den geprüften Digest als Argument verwenden. Für reguläre Updates gilt stattdessen der [Update-Ablauf mit Pflicht-Backup](../README.md#update-backup-und-neustart). Nach erfolgreicher Readiness wird die Digest-Zeile in `production.env` atomar aktualisiert und eine private Kopie der vorherigen Datei behalten:
 
    ```bash
    scripts/deploy-verified.sh \
