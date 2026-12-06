@@ -5,7 +5,7 @@
 ## Ziel und Regeln
 
 - Ubuntu oder Debian, Server/Desktop, physischer Rechner, VM oder unprivilegierter Proxmox-LXC; aktuelle Unterstützung wird gegen offizielle signierte Paketquellen geprüft. Keine fest eingebaute Releaseversion. Derzeit veröffentlichtes Sporttracker-Image: nur `linux/amd64`.
-- Zielumgebung des Betreibers: Proxmox mit insgesamt 8 GB RAM, unprivilegierter LXC 116 mit Ubuntu 26.04.1, 2 GiB RAM + 2 GiB Swap, 4 vCPU, 40 GB, Nesting/Keyctl aktiviert. Docker 29.9.2/Compose 5.6.1, overlayfs und cgroups v2 funktionieren bereits und werden im normalen Setup nicht aktualisiert oder neu gestartet.
+- Beispiel für einen kleinen unprivilegierten LXC: 2 GiB RAM + 2 GiB Swap, 4 vCPU, 40 GB, Nesting/Keyctl aktiviert. Funktionierende Docker-Installationen werden im normalen Setup nicht aktualisiert oder neu gestartet.
 - 8 GiB RAM sind **keine harte Mindestanforderung**. Für mehr Reserve sind ca. 4 GiB RAM, 2–4 vCPU und 40 GB ein sinnvoller Planungswert; Daten und externe Backups separat kalkulieren. Bei 2 GiB RAM können die bestehenden App-/DB-Limits zusammen bereits den gesamten RAM beanspruchen. Swap hilft gegen Lastspitzen, ersetzt aber keine Kapazitätsplanung. Trivy und seine Datenbanken benötigen zusätzliche Reserven; bei OOM/Scanfehlern stoppen, nie den Scan deaktivieren.
 - LAN-only. PostgreSQL erhält keinen Host-Port; die App bleibt an `127.0.0.1:8080`. Reverse Proxy ist ein Dienst im Zielsystem, nicht auf dem Proxmox-VE-Host.
 - Nur offizielle Ubuntu-/Debian-, Docker-, GitHub CLI- und Aqua Security (Trivy)-Paketquellen. Keine `curl | bash`-Installer.
@@ -21,7 +21,7 @@
 
 Einen persönlichen Administrator und ein unterstütztes Ubuntu-/Debian-System bereitstellen. Installationsmedien nur offiziell beziehen und deren Prüfsummen/Signaturen unabhängig prüfen. Adressen, DNS und LAN-Zugriff vor Ort festlegen; keine Router-Portweiterleitung. Auf einem normalen Linux-PC ist keine Proxmox-Konfiguration nötig. Auf einem **Proxmox-VE-Host selbst niemals ausführen**; das Skript verweigert diesen Fall.
 
-Bei einem bestehenden LXC wie 116 nichts neu erstellen und nichts umprivilegieren. Falls Docker scheitert, Nesting/Keyctl und die konkreten Kernel-/cgroup-/AppArmor-/Seccomp-Meldungen am Proxmox-Host durch den Betreiber prüfen lassen. Keine pauschale Deaktivierung von Sicherheitsprofilen und keine automatischen Änderungen an LXC, Firewall oder Storage. Ein `-pve`-Kernel im LXC allein bedeutet nicht, dass das Skript auf dem Host läuft.
+Bei einem bestehenden LXC nichts neu erstellen und nichts umprivilegieren. Falls Docker scheitert, Nesting/Keyctl und die konkreten Kernel-/cgroup-/AppArmor-/Seccomp-Meldungen am Proxmox-Host durch den Betreiber prüfen lassen. Keine pauschale Deaktivierung von Sicherheitsprofilen und keine automatischen Änderungen an LXC, Firewall oder Storage. Ein `-pve`-Kernel im LXC allein bedeutet nicht, dass das Skript auf dem Host läuft.
 
 OS-Sicherheitsupdates, SSH-Härtung und Firewalländerungen sind eigene geplante Wartungsarbeiten, nicht Teil des Installers. Vor Änderungen am Zugang immer eine zweite funktionierende Sitzung sicherstellen; der Installer ändert weder SSH noch UFW.
 
